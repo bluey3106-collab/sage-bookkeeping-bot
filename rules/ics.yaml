@@ -1,0 +1,40 @@
+# In Car Services (ICS) - rules the bot follows.
+# Plain text: you can edit this in Notepad. Lines starting with # are notes.
+
+client_name: In Car Services
+short_name: ICS
+
+# Fill in after running:  python -m bot businesses
+# (copy the long ID next to In Car Services)
+sage_business_id: ""
+# Used only if the ID above is blank - must match exactly one business
+sage_business_name_contains: "In Car Services"
+
+# How far back the coding memory looks
+history_months: 12
+
+# The bot will never suggest or post anything dated on or before this date.
+# Update it each time the management accountant files a VAT return.
+locked_up_to: ""   # e.g. "2026-09-30"
+
+bank_accounts:
+  # Fill in names exactly as Sage shows them after:  python -m bot accounts --client ics
+  # feed: true  = comes in on a live bank feed (bot works the bank feed screen)
+  # feed: false = statements only (bot builds a 4-column CSV import instead)
+  - name: "HSBC"
+    type: current
+    feed: true
+  # - name: "Credit card 1"
+  #   type: credit_card
+  #   feed: true
+  # - name: "Credit card 2"
+  #   type: credit_card
+  #   feed: false
+
+rules:
+  - Bank feed lines are only ever processed on the bank feed screen (match or create there). Never create a payment or receipt through the API for an account that has a feed - it would duplicate when the feed line arrives.
+  - A payment from HSBC to one of the ICS credit cards is a bank TRANSFER to that card account, not a payment.
+  - AutoEntry publishes purchase invoices as UNPAID. The payment is then matched to the invoice on the bank feed.
+  - Supplier payments carry the reference SJK0425 in Sage.
+  - Client should not record payments themselves; queries come to the work email, documents via the data email.
+  - Sage must be ready before each VAT return - the management accountant reviews and runs the return.
