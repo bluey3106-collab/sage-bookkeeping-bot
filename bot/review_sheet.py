@@ -1,6 +1,7 @@
 """Builds the morning review workbook."""
 from __future__ import annotations
 
+from datetime import date, timedelta
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -51,8 +52,12 @@ def _decision_column(ws, col: int, n_rows: int) -> None:
 
 
 def build(path: Path, client_name: str, run_date: str, *, suggestions: list[Suggestion],
-          memory: list[PayeeHabit], unpaid: list, bank_accounts: list[dict], notes: list[str]) -> Path:
+          memory: list[PayeeHabit], unpaid: list, bank_accounts: list[dict], notes: list[str],
+          checks: list[dict] = (), recent_days: int = 30) -> Path:
     wb = Workbook()
+    cutoff = (date.fromisoformat(run_date) - timedelta(days=recent_days)).isoformat()
+    recent = [s for s in suggestions if (s.item.date or "") >= cutoff]
+    backlog = [s for s in suggestions if (s.item.date or "") < cutoff]
 
     # Summary ---------------------------------------------------------------
     ws = wb.active
@@ -62,10 +67,12 @@ def build(path: Path, client_name: str, run_date: str, *, suggestions: list[Sugg
     ws["A2"].font = Font(name="Calibri", size=11, bold=True, color="C00000")
     counts = {k: sum(1 for s in suggestions if s.confidence == k) for k in ("High", "Medium", "Low")}
     rows = [
-        ("Allocation suggestions", len(suggestions)),
-        ("  - High confidence", counts["High"]),
-        ("  - Medium confidence", counts["Medium"]),
-        ("  - Needs you (Low)", counts["Low"]),
+        (f"Allocations - last {recent_days} days", len(recent)),
+        ("Allocations - older backlog", len(backlog)),
+        ("  - High confidence (all)", counts["High"]),
+        ("  - Medium confidence (all)", counts["Medium"]),
+        ("  - Needs you (all)", counts["Low"]),
+        ("Coding checks to decide", len(checks)),
         ("Unpaid invoices / credits", len(unpaid)),
         ("Payees in coding memory", len(memory)),
     ]
@@ -89,17 +96,26 @@ def build(path: Path, client_name: str, run_date: str, *, suggestions: list[Sugg
             ws.cell(row=r, column=1, value=n).font = FONT
     ws.column_dimensions["A"].width, ws.column_dimensions["B"].width, ws.column_dimensions["C"].width = 48, 18, 16
 
-    # Allocations -------------------------------------------------------------
-    ws = wb.create_sheet("Allocations")
-    _header(ws, ["Contact", "Type", "Date", "Reference", "Amount", "Allocate to", "Leftover",
-                 "Confidence", "Reason", "Decision", "Change to"],
-            [28, 18, 11, 18, 13, 40, 13, 11, 45, 11, 30])
-    for s in suggestions:
-        ws.append([s.item.contact, s.item.kind, s.item.date, s.item.ref, s.item.outstanding / 100,
-                   "\n".join(f"{i.ref or '(no ref)'} {i.date} £{i.outstanding / 100:,.2f}" for i in s.invoices) or "-",
-                   s.leftover / 100 if s.invoices else None, s.confidence, s.reason, None, None])
-    _style_rows(ws, money_cols=(5, 7), conf_col=8)
-    _decision_column(ws, 10, len(suggestions))
+    # Allocations: recent, then backlog --------------------------------------
+    for title, items in ((f"Allocations", recent), ("Backlog", backlog)):
+        ws = wb.create_sheet(title)
+        _header(ws, ["Contact", "Type", "Date", "Reference", "Amount", "Allocate to", "Leftover",
+                     "Confidence", "Reason", "Decision", "Change to"],
+                [28, 18, 11, 18, 13, 40, 13, 11, 45, 11, 30])
+        for s in items:
+            ws.append([s.item.contact, s.item.kind, s.item.date, s.item.ref, s.item.outstanding / 100,
+                       "\n".join(f"{i.ref or '(no ref)'} {i.date} £{i.outstanding / 100:,.2f}" for i in s.invoices) or "-",
+                       s.leftover / 100 if s.invoices else None, s.confidence, s.reason, None, None])
+        _style_rows(ws, money_cols=(5, 7), conf_col=8)
+        _decision_column(ws, 10, len(items))
+
+    # Coding checks -------------------------------------------------------------
+    ws = wb.create_sheet("Coding checks")
+    _header(ws, ["Payee", "What's inconsistent", "How it's been coded", "Lines", "Correct way (you decide)"],
+            [32, 45, 60, 8, 40])
+    for c in checks:
+        ws.append([c["payee"], c["issue"], c["detail"], c["lines"], None])
+    _style_rows(ws)
 
     # Placeholders for the next build steps -----------------------------------
     for name, text in [("Bank feed", "Coming next: suggestions for each line waiting on the bank feed screens."),

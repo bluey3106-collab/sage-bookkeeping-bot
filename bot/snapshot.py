@@ -41,6 +41,7 @@ def run(client_key: str, today: date | None = None) -> Path:
     for p in api.other_payments(hist_from, to_d):
         lines += history.lines_from_other_payment(p)
     memory = history.build_coding_memory(lines)
+    checks = history.coding_checks(lines)
 
     print("Reading open invoices, credit notes and payments on account...")
     p_inv = allocations.open_invoices(api.purchase_invoices(open_from, to_d), "Purchase invoice", "supplier")
@@ -48,12 +49,14 @@ def run(client_key: str, today: date | None = None) -> Path:
     p_cn = allocations.open_invoices(api.purchase_credit_notes(open_from, to_d), "Purchase credit note", "supplier")
     s_cn = allocations.open_invoices(api.sales_credit_notes(open_from, to_d), "Sales credit note", "customer")
     poa = allocations.payments_on_account(api.contact_payments(open_from, to_d))
-    suggestions = allocations.suggest(poa + p_cn + s_cn, p_inv + s_inv)
+    suggestions = allocations.suggest(poa + p_cn + s_cn, p_inv + s_inv,
+                                      catch_all=rules.get("catch_all_contacts", []))
 
     if not rules.get("locked_up_to"):
         notes.append("No VAT lock date set in rules/ics.yaml (locked_up_to) - please fill it in.")
 
     out = config.OUTPUT_DIR / f"{rules['short_name']} review {to_d}.xlsx"
     review_sheet.build(out, rules["client_name"], to_d, suggestions=suggestions, memory=memory,
-                       unpaid=p_inv + s_inv + p_cn + s_cn + poa, bank_accounts=banks, notes=notes)
+                       unpaid=p_inv + s_inv + p_cn + s_cn + poa, bank_accounts=banks, notes=notes,
+                       checks=checks)
     return out

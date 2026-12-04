@@ -104,3 +104,35 @@ def suggest_coding(memory: list[PayeeHabit], payee_text: str) -> PayeeHabit | No
         return index[key]
     hits = [h for k, h in index.items() if k and (k in key or key in k) and len(min(k, key, key=len)) >= 4]
     return max(hits, key=lambda h: h.times_seen) if hits else None
+
+
+def coding_checks(lines: list[dict], min_seen: int = 5) -> list[dict]:
+    """Inconsistencies in how the same payee has been coded - for you to decide the right way."""
+    by_payee: dict[str, list[dict]] = defaultdict(list)
+    display: dict[str, str] = {}
+    for ln in lines:
+        key = normalise_payee(ln.get("payee"))
+        if key and ln.get("ledger"):
+            by_payee[key].append(ln)
+            display.setdefault(key, ln["payee"])
+    out = []
+    for key, rows in by_payee.items():
+        if len(rows) < min_seen:
+            continue
+        name = display[key]
+        ledgers = Counter(r["ledger"] for r in rows)
+        top, n = ledgers.most_common(1)[0]
+        if n / len(rows) < 0.8:
+            out.append({"payee": name, "issue": "Coded to different nominals",
+                        "detail": "; ".join(f"{l} x{c}" for l, c in ledgers.most_common(4)), "lines": len(rows)})
+        if any("(1000)" in l for l in ledgers) and any("(5000)" in l for l in ledgers):
+            out.append({"payee": name, "issue": "Split between Stock 1000 (balance sheet) and Cost of Sales 5000",
+                        "detail": f"1000 x{sum(c for l, c in ledgers.items() if '(1000)' in l)}, "
+                                  f"5000 x{sum(c for l, c in ledgers.items() if '(5000)' in l)}", "lines": len(rows)})
+        for ledger in ledgers:
+            taxes = Counter(r.get("tax") or "" for r in rows if r["ledger"] == ledger)
+            if len([t for t, c in taxes.items() if c >= 2]) >= 2:
+                out.append({"payee": name, "issue": f"Different VAT rates on {ledger}",
+                            "detail": "; ".join(f"{t} x{c}" for t, c in taxes.most_common(4)), "lines": sum(taxes.values())})
+    out.sort(key=lambda r: -r["lines"])
+    return out

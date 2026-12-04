@@ -77,6 +77,38 @@ def test_review_sheet_builds(tmp_path):
     out = review_sheet.build(tmp_path / "r.xlsx", "In Car Services", "2026-12-04", suggestions=s, memory=mem,
                              unpaid=[inv("GSF", "A", 80)], bank_accounts=[{"displayed_as": "HSBC", "balance": "1000.00"}], notes=["test"])
     wb = load_workbook(out)
-    assert wb.sheetnames == ["Summary", "Allocations", "Bank feed", "AutoEntry", "Emails", "Coding memory", "Unpaid & credits"]
-    assert wb["Allocations"]["H2"].value == "High"
-    assert wb["Allocations"].data_validations.dataValidation
+    assert wb.sheetnames == ["Summary", "Allocations", "Backlog", "Coding checks", "Bank feed", "AutoEntry", "Emails", "Coding memory", "Unpaid & credits"]
+    assert wb["Backlog"]["H2"].value == "High"  # Nov 1 payment is >30 days before run date
+    assert wb["Backlog"].data_validations.dataValidation
+
+
+def test_ignores_invoices_long_after_payment():
+    # RETAIL-style bug from the first ICS run: June payment matched to a November invoice
+    s = al.suggest([poa("Lesta", "", 250)], [inv("Lesta", "SI-5445", 250, d="2027-03-06")])
+    assert s[0].invoices == [] and "after" in s[0].reason
+
+
+def test_invoice_shortly_after_payment_is_ok():
+    s = al.suggest([poa("Lesta", "", 60)], [inv("Lesta", "SI-1", 60, d="2026-11-10")])
+    assert s[0].invoices and s[0].confidence == "High"
+
+
+def test_closest_date_wins_when_amounts_tie():
+    s = al.suggest([poa("GSF", "", 80)], [inv("GSF", "OLD", 80, d="2026-01-01"), inv("GSF", "NEAR", 80, d="2026-10-28")])
+    assert s[0].invoices[0].ref == "NEAR"
+
+
+def test_catch_all_contact_needs_reference():
+    items = [inv("RETAIL COUNTER", "SI-9", 50, d="2026-10-30")]
+    assert al.suggest([poa("RETAIL COUNTER", "", 50)], items, catch_all=["Retail Counter"])[0].invoices == []
+    assert al.suggest([poa("RETAIL COUNTER", "SI-9", 50)], items, catch_all=["Retail Counter"])[0].confidence == "High"
+
+
+def test_coding_checks_spot_stock_split_and_vat():
+    rows = [{"payee": "Ebay Purchases", "ledger": "Cost of Sales - Goods (5000)", "tax": "Standard 20.00%", "amount": 1}] * 6
+    rows += [{"payee": "Ebay Purchases", "ledger": "Stock - Raw Materials (1000)", "tax": "Standard 20.00%", "amount": 1}] * 4
+    rows += [{"payee": "Worldpay", "ledger": "Credit Charges (7901)", "tax": t, "amount": 1} for t in ["Exempt 0.00%"] * 3 + ["Standard 20.00%"] * 3]
+    issues = {(c["payee"], c["issue"][:20]) for c in history.coding_checks(rows)}
+    assert ("Ebay Purchases", "Split between Stock ") in issues
+    assert ("Ebay Purchases", "Coded to different n") in issues
+    assert ("Worldpay", "Different VAT rates ") in issues

@@ -15,6 +15,17 @@ history_months: 12
 # Update it each time the management accountant files a VAT return.
 locked_up_to: ""   # e.g. "2026-09-30"
 
+# Contacts that collect lots of unrelated transactions. The bot never matches
+# these on amount alone - only when a reference quotes an invoice number.
+catch_all_contacts:
+  - RETAIL COUNTER
+  - RETAIL
+  - General Expenses
+  - Ebay Purchases
+  - Ebay Sold / Commerce
+  - Amazon
+  - Paypal
+
 bank_accounts:
   # use:   work   = the bot processes this account
   #        ignore = never touch, never suggest anything for it

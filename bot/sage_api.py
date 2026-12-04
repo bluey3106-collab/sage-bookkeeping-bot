@@ -55,14 +55,22 @@ class SageClient:
     def get(self, path: str, params: dict | None = None) -> dict:
         return self._request("GET", path, params=params)
 
-    def get_all(self, path: str, params: dict | None = None) -> Iterator[dict]:
+    def get_all(self, path: str, params: dict | None = None, show_progress: bool = False) -> Iterator[dict]:
         """Every item from a list endpoint, following Sage's page links."""
         params = {"items_per_page": 200, **(params or {})}
         data = self.get(path, params)
+        count = 0
         while True:
-            yield from data.get("$items", [])
+            items = data.get("$items", [])
+            count += len(items)
+            if show_progress:
+                total = data.get("$total")
+                print(f"\r    {path.replace('_', ' ')}: {count}" + (f" of {total}" if total else ""), end="", flush=True)
+            yield from items
             nxt = data.get("$next")
             if not nxt:
+                if show_progress:
+                    print()
                 return
             data = self.get(nxt if nxt.startswith("http") else BASE_URL + nxt)
 
@@ -79,7 +87,8 @@ class SageClient:
 
     # ---- transactions ----------------------------------------------------
     def _dated(self, path: str, from_date: str, to_date: str) -> list[dict]:
-        return list(self.get_all(path, {"attributes": "all", "from_date": from_date, "to_date": to_date}))
+        return list(self.get_all(path, {"attributes": "all", "from_date": from_date, "to_date": to_date},
+                                 show_progress=True))
 
     def purchase_invoices(self, from_date, to_date):
         return self._dated("purchase_invoices", from_date, to_date)

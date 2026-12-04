@@ -6,7 +6,10 @@ review sheet (and the bot is switched out of read-only mode).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from itertools import combinations
+
+DAYS_AFTER = 14   # an invoice may be raised up to this many days after the payment
 
 
 def pence(x) -> int:
@@ -72,16 +75,53 @@ def _ref_hit(item: OpenItem, inv: OpenItem) -> bool:
     return any(r and len(r) >= 3 and r.lower().replace(" ", "") in a for r in inv.ref.split(" / "))
 
 
-def suggest(credits: list[OpenItem], invoices: list[OpenItem], max_combo: int = 4) -> list[Suggestion]:
-    """credits = payments on account + credit notes; invoices = outstanding invoices."""
+def _d(s: str) -> date | None:
+    try:
+        return date.fromisoformat((s or "")[:10])
+    except ValueError:
+        return None
+
+
+def _in_window(credit: OpenItem, inv: OpenItem) -> bool:
+    """Invoice dated before the payment, or at most DAYS_AFTER days after it."""
+    cd, idt = _d(credit.date), _d(inv.date)
+    if not cd or not idt:
+        return True
+    return idt <= cd + timedelta(days=DAYS_AFTER)
+
+
+def _closeness(credit: OpenItem, inv: OpenItem) -> int:
+    cd, idt = _d(credit.date), _d(inv.date)
+    return abs((cd - idt).days) if cd and idt else 9999
+
+
+def suggest(credits: list[OpenItem], invoices: list[OpenItem], max_combo: int = 4,
+            catch_all: list[str] | tuple = ()) -> list[Suggestion]:
+    """credits = payments on account + credit notes; invoices = outstanding invoices.
+
+    catch_all: contacts like RETAIL COUNTER that collect lots of unrelated sales -
+    for these only a reference match counts, never amount alone.
+    """
+    catch = {c.strip().lower() for c in catch_all}
     used: set[int] = set()
     results = []
     for c in sorted(credits, key=lambda x: x.date):
-        pool = [i for i in invoices if id(i) not in used and i.side == c.side and i.contact == c.contact]
-        pool.sort(key=lambda i: i.date)
+        same_contact = [i for i in invoices if id(i) not in used and i.side == c.side and i.contact == c.contact]
+        pool = [i for i in same_contact if _in_window(c, i)]
+        pool.sort(key=lambda i: _closeness(c, i))      # nearest date first
         s = Suggestion(c)
 
         ref = [i for i in pool if _ref_hit(c, i)]
+        if c.contact.strip().lower() in catch:
+            if ref and sum(i.outstanding for i in ref) <= c.outstanding:
+                s.invoices, s.confidence = ref, "High"
+                s.reason = "Payment reference quotes the invoice number"
+            else:
+                s.reason = "Catch-all contact (e.g. walk-in sales) - only matched on a reference, needs you"
+            used.update(id(i) for i in s.invoices)
+            results.append(s)
+            continue
+
         exact = [i for i in pool if i.outstanding == c.outstanding]
         if ref and sum(i.outstanding for i in ref) <= c.outstanding:
             s.invoices, s.confidence = ref, "High"
@@ -91,14 +131,16 @@ def suggest(credits: list[OpenItem], invoices: list[OpenItem], max_combo: int = 
             s.reason = "Only open invoice for this contact with exactly this amount"
         elif len(exact) > 1:
             s.invoices, s.confidence = [exact[0]], "Medium"
-            s.reason = f"{len(exact)} invoices share this amount - picked the oldest, please check"
+            s.reason = f"{len(exact)} invoices share this amount - picked the closest date, please check"
         else:
             combo = _find_combo(pool, c.outstanding, max_combo)
             if combo:
                 s.invoices, s.confidence = combo, "Medium"
                 s.reason = f"{len(combo)} invoices add up exactly to the payment"
+            elif not same_contact:
+                s.reason = "No open invoices for this contact - invoice missing from Sage? Query with client"
             elif not pool:
-                s.reason = "No open invoices for this contact - query with client?"
+                s.reason = "Only invoices dated well after this payment - needs you"
             else:
                 s.reason = "Nothing adds up to this amount - needs you (part payment or wrong contact?)"
         used.update(id(i) for i in s.invoices)
