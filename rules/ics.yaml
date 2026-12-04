@@ -1,12 +1,10 @@
 # In Car Services (ICS) - rules the bot follows.
 # Plain text: you can edit this in Notepad. Lines starting with # are notes.
 
-client_name: In Car Services
+client_name: In Car Services Limited
 short_name: ICS
 
-# Fill in after running:  python -m bot businesses
-# (copy the long ID next to In Car Services)
-sage_business_id: ""
+sage_business_id: "b7d2e1fdd9395c0c188d8b1c79a3f391"
 # Used only if the ID above is blank - must match exactly one business
 sage_business_name_contains: "In Car Services"
 
@@ -18,22 +16,49 @@ history_months: 12
 locked_up_to: ""   # e.g. "2026-09-30"
 
 bank_accounts:
-  # Fill in names exactly as Sage shows them after:  python -m bot accounts --client ics
-  # feed: true  = comes in on a live bank feed (bot works the bank feed screen)
-  # feed: false = statements only (bot builds a 4-column CSV import instead)
-  - name: "HSBC"
-    type: current
+  # use:   work   = the bot processes this account
+  #        ignore = never touch, never suggest anything for it
+  # feed:  true   = live bank feed (bot works the bank feed screen only,
+  #                 never creates payments/receipts through the API)
+  - name: "In Car Services 9771 (1220)"
+    role: Main business current account
+    use: work
     feed: true
-  # - name: "Credit card 1"
-  #   type: credit_card
-  #   feed: true
-  # - name: "Credit card 2"
-  #   type: credit_card
-  #   feed: false
+  - name: "Capital on Tap (1260)"
+    role: Business credit card
+    use: work
+    feed: true
+  - name: "Credit Card Control Worldpay (1230)"
+    role: Worldpay card-takings clearing account
+    use: work
+    feed: false
+  - name: "NEW CASH ACCOUNT (10020)"
+    role: Cash - ALL cash payments and receipts go here now
+    use: work
+    feed: false
+  - name: "Cash (1210)"
+    role: Old cash account - replaced by NEW CASH ACCOUNT (10020)
+    use: ignore
+  - name: "Shane's Personal Account 8719 (1200)"
+    role: Director's personal account - never touched
+    use: ignore
+  - name: "Shane - Directors Loan Account (1240)"
+    role: Old - not used for months
+    use: ignore
+  - name: "Abbas Alidina Directors Loan Account (1250)"
+    role: Old - not used for months
+    use: ignore
+  - name: "Stripe (10000)"
+    role: Not in use (balance nil) - flag any activity rather than process it
+    use: ignore
 
 rules:
   - Bank feed lines are only ever processed on the bank feed screen (match or create there). Never create a payment or receipt through the API for an account that has a feed - it would duplicate when the feed line arrives.
-  - A payment from HSBC to one of the ICS credit cards is a bank TRANSFER to that card account, not a payment.
+  - A payment from 9771 to Capital on Tap is a bank TRANSFER to Capital on Tap (1260), not a payment.
+  - Worldpay payouts into 9771 are TRANSFERS from Credit Card Control Worldpay (1230), not new sales.
+  - Customer card receipts are recorded in Worldpay (1230), allocated to the customer's invoices and marked as paid there.
+  - Anything to do with cash goes through NEW CASH ACCOUNT (10020). Never use the old Cash (1210).
+  - Never post to, or suggest anything for, Shane's Personal Account (1200) or the two Directors Loan Accounts (1240, 1250).
   - AutoEntry publishes purchase invoices as UNPAID. The payment is then matched to the invoice on the bank feed.
   - Supplier payments carry the reference SJK0425 in Sage.
   - Client should not record payments themselves; queries come to the work email, documents via the data email.
