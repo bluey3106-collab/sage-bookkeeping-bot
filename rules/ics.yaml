@@ -70,6 +70,7 @@ rules:
   - Customer card receipts are recorded in Worldpay (1230), allocated to the customer's invoices and marked as paid there.
   - Anything to do with cash goes through NEW CASH ACCOUNT (10020). Never use the old Cash (1210).
   - Never post to, or suggest anything for, Shane's Personal Account (1200) or the two Directors Loan Accounts (1240, 1250).
+  - ALL purchases go to Cost of Sales - Goods (5000). Never code purchases to Stock - Raw Materials (1000).
   - AutoEntry publishes purchase invoices as UNPAID. The payment is then matched to the invoice on the bank feed.
   - Supplier payments carry the reference SJK0425 in Sage.
   - Client should not record payments themselves; queries come to the work email, documents via the data email.
