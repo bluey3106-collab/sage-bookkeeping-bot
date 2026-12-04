@@ -75,3 +75,24 @@ rules:
   - Supplier payments carry the reference SJK0425 in Sage.
   - Client should not record payments themselves; queries come to the work email, documents via the data email.
   - Sage must be ready before each VAT return - the management accountant reviews and runs the return.
+
+# Worldpay - from the read-only Worldpay tour on 4 Dec 2026 (docs/worldpay-tour-brief.md)
+worldpay:
+  merchant_ref: PO4078797562
+  outlets: 1 outlet, 1 terminal (card machine). Some card-not-present / keyed payments. No online shop.
+  payouts:
+    - One payout per trading day, weekdays, next working day. Days are NOT combined - Monday has separate payouts for Friday and Saturday.
+    - Bank feed reference is "WORLDPAY DDMM WORLDPAY", where DDMM is the SALE date (e.g. WORLDPAY 0212 WORLDPAY = takings of 2 December).
+    - Refunds are netted off that day's payout.
+    - Amex is paid in the same payout as Visa/Mastercard.
+    - Each payout is a TRANSFER from Credit Card Control Worldpay (1230) to 9771.
+  daily_check: The customer card receipts recorded in 1230 for a sale date must add up to that day's payout. If they don't, a receipt is missing or wrong - flag it with the difference.
+  charges:
+    - Charges are NOT taken from the payouts. One monthly invoice is collected by separate direct debit from 9771 around the 20th of the following month.
+    - Bank feed reference for charges is "WORLDPAY BF2019 <invoice number>".
+    - Each monthly invoice is split by VAT, using the invoice's VAT Breakdown box:
+        - Net at Exempt (transaction charges, premium charges, chargeback fees) -> Credit Charges (7901), Exempt 0.00%
+        - Net at Standard (terminal rental, SaferPayments, dashboard, authorisation fees) -> Credit Charges (7901), Standard 20.00%
+        - Example October 2026 invoice - 483.85 Exempt + 74.64 Standard + 14.93 VAT = 573.42 debited 19 Nov 2026.
+    - Never code the whole Worldpay debit at one VAT rate.
+  chargebacks: A chargeback is a separate debit "WORLDPAY BF2019 <case id>" (e.g. 29 Sep 2026, 600.00, lost dispute). Treatment to be confirmed by Yashveer - flag, don't code.
