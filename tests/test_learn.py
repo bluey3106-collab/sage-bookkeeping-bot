@@ -54,3 +54,26 @@ def test_full_learn_run(tmp_path, monkeypatch):
     import json
     pack = json.loads(j.read_text())
     assert pack["contacts"][0]["usual_nominal"] == "Water (7110)" and pack["recurring"]
+
+
+def test_supplier_and_customer_with_same_name_kept_apart():
+    from bot import history
+    rows = [{"source": "Purchase invoice", "payee": "HINCKLEY MOTOR SPARES", "ledger": "Cost of Sales - Goods (5000)", "tax": "S", "amount": 40, "date": "2026-01-01"}] * 5
+    rows += [{"source": "Sales invoice", "payee": "HINCKLEY MOTOR SPARES", "ledger": "Sales - Car Spares (4001)", "tax": "S", "amount": 20, "date": "2026-01-01"}] * 3
+    mem = history.build_coding_memory(rows)
+    assert {(h.side, h.usual_ledger) for h in mem} == {("purchases", "Cost of Sales - Goods (5000)"), ("sales", "Sales - Car Spares (4001)")}
+    assert history.suggest_coding(mem, "HINCKLEY MOTOR SPA REMITT", side="sales").usual_ledger == "Sales - Car Spares (4001)"
+
+
+def test_sales_split_across_nominals_is_not_flagged():
+    from bot import history
+    rows = [{"source": "Sales invoice", "payee": "RETAIL COUNTER", "ledger": l, "tax": "S", "amount": 1, "date": "2026-01-01"}
+            for l in ["Sales - Products (4000)"] * 5 + ["Sales - Services (4010)"] * 5]
+    assert history.coding_checks(rows) == []
+
+
+def test_recurring_ignores_sales_and_labels_fixed_amounts():
+    rows = [L("RETAIL COUNTER", "Sales (4000)", "S", 60, f"2026-0{m}-10") | {"source": "Sales invoice"} for m in range(1, 7)]
+    rows += [L("Pressable", "Subscriptions (8210)", "S", 19.36, f"2026-0{m}-27") | {"source": "Bank payment"} for m in range(1, 7)]
+    r = learn.recurring(rows)
+    assert [x["payee"] for x in r] == ["Pressable"] and r[0]["kind"].startswith("Fixed")

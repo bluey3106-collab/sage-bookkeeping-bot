@@ -57,6 +57,14 @@ def lines_from_other_payment(p: dict) -> list[dict]:
     } for ln in p.get("payment_lines") or []]
 
 
+SALES_SOURCES = {"Sales invoice", "Bank receipt"}
+
+
+def side_of(line: dict) -> str:
+    """'sales' for money coming in (sales invoices, credit notes, bank receipts), else 'purchases'."""
+    return "sales" if line.get("source") in SALES_SOURCES else "purchases"
+
+
 @dataclass
 class PayeeHabit:
     payee: str
@@ -67,6 +75,7 @@ class PayeeHabit:
     other_codings: str
     last_date: str
     typical_amount: float
+    side: str = "purchases"   # a business can be both a supplier and a customer - kept apart
 
     @property
     def confidence(self) -> str:
@@ -78,12 +87,13 @@ class PayeeHabit:
 
 
 def build_coding_memory(lines: list[dict]) -> list[PayeeHabit]:
-    by_payee: dict[str, list[dict]] = defaultdict(list)
-    display: dict[str, str] = {}
+    by_payee: dict[tuple, list[dict]] = defaultdict(list)
+    display: dict[tuple, str] = {}
     for ln in lines:
-        key = normalise_payee(ln.get("payee"))
-        if not key or not ln.get("ledger"):
+        name = normalise_payee(ln.get("payee"))
+        if not name or not ln.get("ledger"):
             continue
+        key = (side_of(ln), name)
         by_payee[key].append(ln)
         display.setdefault(key, ln["payee"])
 
@@ -97,31 +107,45 @@ def build_coding_memory(lines: list[dict]) -> list[PayeeHabit]:
             payee=display[key], usual_ledger=ledger, usual_tax=tax,
             times_seen=len(rows), share=n / len(rows), other_codings=others,
             last_date=max((r.get("date") or "") for r in rows),
-            typical_amount=amounts[len(amounts) // 2],
+            typical_amount=amounts[len(amounts) // 2], side=key[0],
         ))
     habits.sort(key=lambda h: (-h.times_seen, h.payee.lower()))
     return habits
 
 
-def suggest_coding(memory: list[PayeeHabit], payee_text: str) -> PayeeHabit | None:
-    """Best-known coding for a bank-feed description (exact, then partial name match)."""
+def suggest_coding(memory: list[PayeeHabit], payee_text: str, side: str | None = None) -> PayeeHabit | None:
+    """Best-known coding for a bank-feed description (exact, then partial name match).
+    side: 'purchases' for money going out, 'sales' for money coming in."""
     key = normalise_payee(payee_text)
     if not key:
         return None
-    index = {normalise_payee(h.payee): h for h in memory}
+    index = {normalise_payee(h.payee): h for h in sorted(memory, key=lambda h: h.times_seen)
+             if side is None or h.side == side}
     if key in index:
         return index[key]
-    hits = [h for k, h in index.items() if k and (k in key or key in k) and len(min(k, key, key=len)) >= 4]
+    def close(k: str) -> bool:
+        if not k:
+            return False
+        if (k in key or key in k) and len(min(k, key, key=len)) >= 4:
+            return True
+        # bank statements cut names at ~18 characters: 'HINCKLEY MOTOR SPA' vs 'HINCKLEY MOTOR SPARES'
+        shared = len(__import__("os").path.commonprefix([k, key]))
+        return shared >= 12
+    hits = [h for k, h in index.items() if close(k)]
     return max(hits, key=lambda h: h.times_seen) if hits else None
 
 
 def coding_checks(lines: list[dict], min_seen: int = 5) -> list[dict]:
-    """Inconsistencies in how the same payee has been coded - for you to decide the right way."""
-    by_payee: dict[str, list[dict]] = defaultdict(list)
-    display: dict[str, str] = {}
+    """Inconsistencies in how the same payee has been coded - for you to decide the right way.
+
+    Sales are only checked for VAT: a customer buying products one day and a service the next
+    is normal, so different sales nominals for one customer are not an error."""
+    by_payee: dict[tuple, list[dict]] = defaultdict(list)
+    display: dict[tuple, str] = {}
     for ln in lines:
-        key = normalise_payee(ln.get("payee"))
-        if key and ln.get("ledger"):
+        name = normalise_payee(ln.get("payee"))
+        if name and ln.get("ledger"):
+            key = (side_of(ln), name)
             by_payee[key].append(ln)
             display.setdefault(key, ln["payee"])
     out = []
@@ -129,12 +153,13 @@ def coding_checks(lines: list[dict], min_seen: int = 5) -> list[dict]:
         if len(rows) < min_seen:
             continue
         name = display[key]
+        is_sales = key[0] == "sales"
         ledgers = Counter(r["ledger"] for r in rows)
         top, n = ledgers.most_common(1)[0]
-        if n / len(rows) < 0.8:
+        if not is_sales and n / len(rows) < 0.8:
             out.append({"payee": name, "issue": "Coded to different nominals",
                         "detail": "; ".join(f"{l} x{c}" for l, c in ledgers.most_common(4)), "lines": len(rows)})
-        if any("(1000)" in l for l in ledgers) and any("(5000)" in l for l in ledgers):
+        if not is_sales and any("(1000)" in l for l in ledgers) and any("(5000)" in l for l in ledgers):
             out.append({"payee": name, "issue": "Split between Stock 1000 (balance sheet) and Cost of Sales 5000",
                         "detail": f"1000 x{sum(c for l, c in ledgers.items() if '(1000)' in l)}, "
                                   f"5000 x{sum(c for l, c in ledgers.items() if '(5000)' in l)}", "lines": len(rows)})

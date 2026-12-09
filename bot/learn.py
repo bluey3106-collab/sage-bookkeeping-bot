@@ -56,10 +56,11 @@ def vat_by_nominal(lines: list[dict]) -> list[dict]:
 
 
 def recurring(lines: list[dict], min_months: int = 3) -> list[dict]:
-    """Payees appearing in at least `min_months` different months with similar amounts."""
+    """Money going out to the same payee in at least `min_months` different months.
+    'Fixed amount' ones are direct debits / subscriptions; the rest are regular suppliers."""
     by = defaultdict(list)
     for ln in lines:
-        if ln.get("payee") and ln.get("date"):
+        if ln.get("payee") and ln.get("date") and history.side_of(ln) == "purchases":
             by[history.normalise_payee(ln["payee"])].append(ln)
     out = []
     for key, rows in by.items():
@@ -70,13 +71,15 @@ def recurring(lines: list[dict], min_months: int = 3) -> list[dict]:
         mid = amounts[len(amounts) // 2]
         similar = sum(1 for a in amounts if mid and abs(a - mid) / mid <= 0.25) / len(amounts)
         days = Counter(int(r["date"][8:10]) for r in rows)
-        out.append({"payee": rows[0]["payee"], "months_seen": len(months), "times": len(rows),
+        out.append({"payee": rows[0]["payee"],
+                    "kind": "Fixed amount (DD / subscription)" if similar >= 0.6 else "Regular supplier",
+                    "months_seen": len(months), "times": len(rows),
                     "typical_amount": mid, "amount_steady": similar >= 0.6,
                     "usual_day_of_month": days.most_common(1)[0][0],
                     "usual_nominal": Counter(r["ledger"] for r in rows if r.get("ledger")).most_common(1)[0][0]
                     if any(r.get("ledger") for r in rows) else "",
                     "last_seen": max(r["date"] for r in rows)})
-    return sorted(out, key=lambda r: (-r["months_seen"], r["payee"].lower()))
+    return sorted(out, key=lambda r: (r["kind"] != "Fixed amount (DD / subscription)", -r["months_seen"], r["payee"].lower()))
 
 
 def transfer_patterns(transfers: list[dict]) -> list[dict]:
@@ -155,14 +158,22 @@ def run(client_key: str, today: date | None = None) -> tuple[Path, Path]:
     journals = _safe("journals", notes, lambda: api._dated("journals", frm, to), [])
 
     memory = history.build_coding_memory(lines)
-    habits = {history.normalise_payee(h.payee): h for h in memory}
+    habits = {(h.side, history.normalise_payee(h.payee)): h for h in memory}
     routes = money_routes(payments)
     used_ledgers = Counter(ln["ledger"] for ln in lines if ln.get("ledger"))
 
     contact_rows = []
     for c in contacts:
         name = c.get("name") or _n(c)
-        h = habits.get(history.normalise_payee(name))
+        types = " ".join(_n(t) for t in c.get("contact_types") or []).lower()
+        key = history.normalise_payee(name)
+        h_sales, h_purch = habits.get(("sales", key)), habits.get(("purchases", key))
+        if "customer" in types and "supplier" not in types:
+            h = h_sales
+        elif "supplier" in types and "customer" not in types:
+            h = h_purch
+        else:
+            h = max((x for x in (h_sales, h_purch) if x), key=lambda x: x.times_seen, default=None)
         r = routes.get(_n(c) or name, {})
         contact_rows.append({
             "name": name, "code": c.get("reference", ""),
@@ -245,15 +256,15 @@ def _write_workbook(path: Path, pack: dict) -> None:
            ("default_sales_nominal", "Sage default (sales)"), ("balance", "Balance")],
           [30, 12, 14, 9, 30, 16, 10, 9, 26, 14, 36, 26, 26, 12], money=(14,))
     table("How payees are coded", pack["payee_coding"],
-          [("payee", "Payee"), ("usual_ledger", "Usual nominal"), ("usual_tax", "Usual VAT"), ("times_seen", "Times"),
+          [("payee", "Payee"), ("side", "Side"), ("usual_ledger", "Usual nominal"), ("usual_tax", "Usual VAT"), ("times_seen", "Times"),
            ("share", "Same coding %"), ("confidence", "Confidence"), ("other_codings", "Other codings"),
            ("last_date", "Last seen"), ("typical_amount", "Typical amount")],
-          [32, 30, 16, 8, 12, 10, 50, 11, 13], money=(9,), pct=(5,))
+          [32, 10, 30, 16, 8, 12, 10, 50, 11, 13], money=(10,), pct=(6,))
     table("VAT by nominal", pack["vat_by_nominal"],
           [("nominal", "Nominal"), ("lines", "Lines"), ("usual_vat", "Usual VAT"), ("usual_share", "Usual %"),
            ("all_vat_used", "All VAT rates used")], [36, 8, 18, 9, 60], pct=(4,))
     table("Recurring payments", pack["recurring"],
-          [("payee", "Payee"), ("months_seen", "Months seen"), ("times", "Times"), ("typical_amount", "Typical amount"),
+          [("payee", "Payee"), ("kind", "Kind"), ("months_seen", "Months seen"), ("times", "Times"), ("typical_amount", "Typical amount"),
            ("amount_steady", "Steady amount?"), ("usual_day_of_month", "Usual day"), ("usual_nominal", "Usual nominal"),
            ("last_seen", "Last seen")], [32, 11, 8, 14, 13, 10, 30, 11], money=(4,))
     table("Bank transfers", pack["transfers"],
