@@ -4,7 +4,8 @@ from __future__ import annotations
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import allocations, config, history, review_sheet
+from . import allocations, checks, config, history, review_sheet
+from .sage_api import SageError
 from .sage_api import SageClient
 
 
@@ -53,6 +54,15 @@ def run(client_key: str, today: date | None = None) -> Path:
     poa = allocations.payments_on_account(api.contact_payments(open_from, to_d))
     suggestions = allocations.suggest(poa + p_cn + s_cn, p_inv + s_inv,
                                       catch_all=rules.get("catch_all_contacts", []))
+
+    if rules.get("monthly_journals"):
+        print("Checking the monthly journals are all there...")
+        jfrom = (today - timedelta(days=31 * 13)).isoformat()
+        try:
+            journals = api._dated("journals", jfrom, to_d)
+            notes += checks.missing_monthly_journals(journals, rules["monthly_journals"], today)
+        except SageError as e:
+            notes.append(f"Couldn't read journals to check the monthly ones: {e}")
 
     if not rules.get("locked_up_to"):
         notes.append("No VAT lock date set in rules/ics.yaml (locked_up_to) - please fill it in.")
