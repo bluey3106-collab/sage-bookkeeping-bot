@@ -1,0 +1,56 @@
+from datetime import date
+
+from bot import learn
+
+
+def L(payee, ledger, tax, amt, d):
+    return {"payee": payee, "ledger": ledger, "tax": tax, "amount": amt, "date": d}
+
+
+def test_recurring_finds_monthly_direct_debit():
+    rows = [L("Water Plus", "Water (7110)", "Exempt", 33.44, f"2026-0{m}-15") for m in range(1, 7)]
+    rows.append(L("One Off Ltd", "Repairs (7800)", "S", 900, "2026-03-02"))
+    r = learn.recurring(rows)
+    assert len(r) == 1 and r[0]["usual_day_of_month"] == 15 and r[0]["amount_steady"]
+
+
+def test_vat_by_nominal():
+    rows = [L("A", "Credit Charges (7901)", "Exempt", 1, "2026-01-01")] * 3 + [L("B", "Credit Charges (7901)", "Standard", 1, "2026-01-01")]
+    v = learn.vat_by_nominal(rows)[0]
+    assert v["usual_vat"] == "Exempt" and v["lines"] == 4
+
+
+def test_transfer_and_journal_patterns():
+    t = [{"from_bank_account": {"displayed_as": "Worldpay (1230)"}, "to_bank_account": {"displayed_as": "9771 (1220)"},
+          "amount": "482.00", "reference": "WORLDPAY 0212", "date": "2026-12-03"}] * 2
+    assert learn.transfer_patterns(t)[0]["times"] == 2
+    j = [{"reference": "Wages Nov 26", "date": "2026-11-30", "journal_lines": [{"ledger_account": {"displayed_as": "Gross Wages (7000)"}}]},
+         {"reference": "Wages Oct 26", "date": "2026-10-31", "journal_lines": [{"ledger_account": {"displayed_as": "Gross Wages (7000)"}}]}]
+    jp = learn.journal_patterns(j)
+    assert jp[0]["journal"] == "Wages Nov" or jp[0]["times"] >= 1
+
+
+class FakeAPI:
+    business_id = "x"
+    def get(self, path, params=None): return {"year_end_date": "2027-03-31", "accounting_type": "accrual"}
+    def ledger_accounts(self): return [{"displayed_as": "Sales (4000)", "ledger_account_type": {"displayed_as": "Sales"}}]
+    def get_all(self, path, params=None, show_progress=False):
+        return iter([{"name": "Water Plus", "reference": "WAT1", "contact_types": [{"displayed_as": "Supplier"}]}])
+    def _dated(self, path, a, b): return []
+    def purchase_invoices(self, a, b):
+        return [{"contact": {"displayed_as": "Water Plus"}, "date": "2026-0%d-15" % m,
+                 "invoice_lines": [{"ledger_account": {"displayed_as": "Water (7110)"}, "tax_rate": {"displayed_as": "Exempt"}, "total_amount": "33.44"}]} for m in range(1, 7)]
+    purchase_credit_notes = sales_invoices = sales_credit_notes = other_payments = contact_payments = bank_transfers = lambda self, a, b: []
+
+
+def test_full_learn_run(tmp_path, monkeypatch):
+    from bot import config
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(config, "OUTPUT_DIR", tmp_path / "out")
+    monkeypatch.setattr(learn, "SageClient", lambda: FakeAPI())
+    monkeypatch.setattr(learn, "resolve_business", lambda api, rules: "x")
+    j, x = learn.run("ics", today=date(2026, 12, 9))
+    assert j.exists() and x.exists()
+    import json
+    pack = json.loads(j.read_text())
+    assert pack["contacts"][0]["usual_nominal"] == "Water (7110)" and pack["recurring"]

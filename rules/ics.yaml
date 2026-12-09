@@ -10,6 +10,8 @@ sage_business_name_contains: "In Car Services"
 
 # How far back the coding memory looks
 history_months: 12
+# How far back `python -m bot learn` reads to build the full knowledge pack
+learn_months: 24
 
 # The bot will never suggest or post anything dated on or before this date.
 # Update it each time the management accountant files a VAT return.

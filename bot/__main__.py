@@ -5,6 +5,7 @@
   businesses            list every client business the account can see, with IDs
   accounts --client ics list a client's bank / credit card accounts
   snapshot --client ics read-only run: builds output/<client> review <date>.xlsx
+  learn --client ics    read everything Sage holds about a client -> knowledge pack + readable workbook
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ def main() -> None:
     lg = sub.add_parser("login")
     lg.add_argument("--full-access", action="store_true", help="allow posting (not yet)")
     sub.add_parser("businesses")
-    for name in ("accounts", "snapshot"):
+    for name in ("accounts", "snapshot", "learn"):
         p = sub.add_parser(name)
         p.add_argument("--client", required=True)
     args = ap.parse_args()
@@ -53,6 +54,14 @@ def main() -> None:
         for a in api.bank_accounts():
             kind = (a.get("bank_account_type") or {}).get("displayed_as", "")
             print(f"{a.get('displayed_as'):<40} {kind:<15} balance {a.get('balance')}")
+
+    elif args.cmd == "learn":
+        from . import learn
+        jpath, xpath = learn.run(args.client)
+        print(f"Knowledge pack saved: {jpath}")
+        print(f"Readable copy: {xpath}")
+        if os.name == "nt":
+            os.startfile(xpath)
 
     elif args.cmd == "snapshot":
         from . import snapshot
