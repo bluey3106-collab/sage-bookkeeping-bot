@@ -36,6 +36,15 @@ def lines_from_purchase_invoice(inv: dict) -> list[dict]:
     } for ln in inv.get("invoice_lines") or []]
 
 
+def lines_from_sales_invoice(inv: dict) -> list[dict]:
+    payee = _name(inv.get("contact"))
+    return [{
+        "source": "Sales invoice", "date": inv.get("date"), "payee": payee,
+        "ledger": _name(ln.get("ledger_account")), "tax": _name(ln.get("tax_rate")),
+        "amount": float(ln.get("total_amount") or ln.get("net_amount") or 0),
+    } for ln in inv.get("invoice_lines") or []]
+
+
 def lines_from_other_payment(p: dict) -> list[dict]:
     kind = (p.get("transaction_type") or {}).get("id", "")
     source = "Bank receipt" if "RECEIPT" in kind else "Bank payment"

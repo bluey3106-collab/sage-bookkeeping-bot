@@ -38,6 +38,8 @@ def run(client_key: str, today: date | None = None) -> Path:
     lines = []
     for inv in api.purchase_invoices(hist_from, to_d):
         lines += history.lines_from_purchase_invoice(inv)
+    for inv in api.sales_invoices(hist_from, to_d):
+        lines += history.lines_from_sales_invoice(inv)
     for p in api.other_payments(hist_from, to_d):
         lines += history.lines_from_other_payment(p)
     memory = history.build_coding_memory(lines)

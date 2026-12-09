@@ -70,7 +70,7 @@ rules:
   - Customer card receipts are recorded in Worldpay (1230), allocated to the customer's invoices and marked as paid there.
   - Anything to do with cash goes through NEW CASH ACCOUNT (10020). Never use the old Cash (1210).
   - Never post to, or suggest anything for, Shane's Personal Account (1200) or the two Directors Loan Accounts (1240, 1250).
-  - ALL purchases go to Cost of Sales - Goods (5000). Never code purchases to Stock - Raw Materials (1000).
+  - The nominal for each purchase or sale depends on what it is - follow how it has been coded before (the coding memory, built from Sage's posted history). Goods/parts bought for jobs or resale go to Cost of Sales - Goods (5000), never Stock - Raw Materials (1000).
   - AutoEntry publishes purchase invoices as UNPAID. The payment is then matched to the invoice on the bank feed.
   - Supplier payments carry the reference SJK0425 in Sage.
   - Client should not record payments themselves; queries come to the work email, documents via the data email.
@@ -95,4 +95,5 @@ worldpay:
         - Net at Standard (terminal rental, SaferPayments, dashboard, authorisation fees) -> Credit Charges (7901), Standard 20.00%
         - Example October 2026 invoice - 483.85 Exempt + 74.64 Standard + 14.93 VAT = 573.42 debited 19 Nov 2026.
     - Never code the whole Worldpay debit at one VAT rate.
-  chargebacks: A chargeback is a separate debit "WORLDPAY BF2019 <case id>" (e.g. 29 Sep 2026, 600.00, lost dispute). Treatment to be confirmed by Yashveer - flag, don't code.
+  invoices: Worldpay invoices do NOT go through AutoEntry. Yashveer has the Worldpay login and downloads the monthly invoice PDF.
+  chargebacks: A chargeback is a separate debit "WORLDPAY BF2019 <case id>" (e.g. 29 Sep 2026, 600.00, lost dispute - the first ICS has had). Treatment not decided yet - always flag, never code.
