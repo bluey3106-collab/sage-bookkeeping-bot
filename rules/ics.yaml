@@ -78,7 +78,7 @@ bank_accounts:
     role: Old - not used for months
     use: ignore
   - name: "Stripe (10000)"
-    role: Stripe takings - payouts land in 9771 automatically and are recorded as transfers from Stripe (10000) to 9771
+    role: Stripe takings - Sage's Stripe connection posts the sales automatically into Stripe (10000); payouts land in 9771 as transfers from 10000
     use: ignore
     transfer_target: true
 
@@ -90,7 +90,8 @@ rules:
   - Anything to do with cash goes through NEW CASH ACCOUNT (10020). Never use the old Cash (1210).
   - Never work Shane's Personal Account (1200) or the Directors Loan Accounts (1240, 1250) themselves, and never touch Abbas's (1250) at all.
   - Personal spending paid from 9771 (e.g. ROAD TAX, MOBILE, APPLE.COM/BILL, fiverr, UKVI) is a TRANSFER from 9771 to either Shane's Personal Account (1200) or Shane's Directors Loan (1240) - which one depends on what the transaction is. Follow how that same payee has been posted before. If the payee has never been seen, or history is split between 1200 and 1240, don't guess - flag it for Yashveer.
-  - Stripe payouts into 9771 ("Stripe Payments UK STRIPE") are TRANSFERS from Stripe (10000), never from Worldpay (1230). Posting a Stripe payout as a Worldpay transfer stops 1230 reconciling.
+  - Stripe sales are posted into Stripe (10000) automatically by Sage's Stripe connection - the bot never records Stripe sales itself.
+  - Stripe payouts into 9771 ("Stripe Payments UK STRIPE") are TRANSFERS from Stripe (10000), never from Worldpay (1230). If a matching transfer already exists in Sage, MATCH to it on the feed - never create a second one. Posting a Stripe payout as a Worldpay transfer stops 1230 reconciling.
   - The nominal for each purchase or sale depends on what it is - follow how it has been coded before (the coding memory, built from Sage's posted history). Goods/parts bought for jobs or resale go to Cost of Sales - Goods (5000), never Stock - Raw Materials (1000).
   - AutoEntry publishes purchase invoices as UNPAID. The payment is then matched to the invoice on the bank feed.
   - Supplier payments carry the reference SJK0425 in Sage.
