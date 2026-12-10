@@ -1,6 +1,7 @@
 """Commands:  python -m bot <command>
 
   setup                 save the Sage app Client ID and Secret (Windows Credential Manager)
+  setup-ai              save the Claude API key (Windows Credential Manager)
   login                 log in to Sage with the spare account (read-only)
   businesses            list every client business the account can see, with IDs
   accounts --client ics list a client's bank / credit card accounts
@@ -18,6 +19,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(prog="python -m bot")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("setup")
+    sub.add_parser("setup-ai")
     lg = sub.add_parser("login")
     lg.add_argument("--full-access", action="store_true", help="allow posting (not yet)")
     sub.add_parser("businesses")
@@ -33,6 +35,13 @@ def main() -> None:
         secret = getpass.getpass("Sage Client Secret (hidden as you paste): ").strip()
         config.save_secret("sage_client_id", cid)
         config.save_secret("sage_client_secret", secret)
+        print("Saved to Windows Credential Manager.")
+
+    elif args.cmd == "setup-ai":
+        key = getpass.getpass("Claude API key (hidden as you paste - nothing will show): ").strip()
+        if not key.startswith("sk-ant-"):
+            raise SystemExit("That doesn't look like a Claude API key (they start with sk-ant-). Nothing saved.")
+        config.save_secret("anthropic_api_key", key)
         print("Saved to Windows Credential Manager.")
 
     elif args.cmd == "login":
