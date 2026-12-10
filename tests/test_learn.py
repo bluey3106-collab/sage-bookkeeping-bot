@@ -8,9 +8,9 @@ def L(payee, ledger, tax, amt, d):
 
 
 def test_recurring_finds_monthly_direct_debit():
-    rows = [L("Water Plus", "Water (7110)", "Exempt", 33.44, f"2026-0{m}-15") for m in range(1, 7)]
-    rows.append(L("One Off Ltd", "Repairs (7800)", "S", 900, "2026-03-02"))
-    r = learn.recurring(rows)
+    rows = [L("Water Plus", "Water (7110)", "Exempt", 33.44, f"2026-0{m}-15") | {"source": "Bank payment"} for m in range(1, 7)]
+    rows.append(L("One Off Ltd", "Repairs (7800)", "S", 900, "2026-03-02") | {"source": "Bank payment"})
+    r = learn.recurring(learn.bank_outgoings(rows, []))
     assert len(r) == 1 and r[0]["usual_day_of_month"] == 15 and r[0]["amount_steady"]
 
 
@@ -40,7 +40,10 @@ class FakeAPI:
     def purchase_invoices(self, a, b):
         return [{"contact": {"displayed_as": "Water Plus"}, "date": "2026-0%d-15" % m,
                  "invoice_lines": [{"ledger_account": {"displayed_as": "Water (7110)"}, "tax_rate": {"displayed_as": "Exempt"}, "total_amount": "33.44"}]} for m in range(1, 7)]
-    purchase_credit_notes = sales_invoices = sales_credit_notes = other_payments = contact_payments = bank_transfers = lambda self, a, b: []
+    def contact_payments(self, a, b):
+        return [{"contact": {"displayed_as": "Water Plus"}, "date": "2026-0%d-20" % m, "total_amount": "33.44",
+                 "transaction_type": {"id": "VENDOR_PAYMENT"}} for m in range(1, 7)]
+    purchase_credit_notes = sales_invoices = sales_credit_notes = other_payments = bank_transfers = lambda self, a, b: []
 
 
 def test_full_learn_run(tmp_path, monkeypatch):
@@ -54,6 +57,7 @@ def test_full_learn_run(tmp_path, monkeypatch):
     import json
     pack = json.loads(j.read_text())
     assert pack["contacts"][0]["usual_nominal"] == "Water (7110)" and pack["recurring"]
+    assert pack["recurring"][0]["usual_nominal"] == "Water (7110)"   # filled from the invoices' coding
 
 
 def test_supplier_and_customer_with_same_name_kept_apart():
@@ -75,5 +79,30 @@ def test_sales_split_across_nominals_is_not_flagged():
 def test_recurring_ignores_sales_and_labels_fixed_amounts():
     rows = [L("RETAIL COUNTER", "Sales (4000)", "S", 60, f"2026-0{m}-10") | {"source": "Sales invoice"} for m in range(1, 7)]
     rows += [L("Pressable", "Subscriptions (8210)", "S", 19.36, f"2026-0{m}-27") | {"source": "Bank payment"} for m in range(1, 7)]
-    r = learn.recurring(rows)
+    r = learn.recurring(learn.bank_outgoings(rows, []))
     assert [x["payee"] for x in r] == ["Pressable"] and r[0]["kind"].startswith("Fixed")
+
+
+def sp(contact, amount, d, kind="VENDOR_PAYMENT"):
+    return {"contact": {"displayed_as": contact}, "total_amount": str(amount), "date": d,
+            "transaction_type": {"id": kind}}
+
+
+def test_recurring_follows_supplier_payments_new_date_and_price():
+    # Smart Accountants / Waste Managed: used to go on the 8th at 72.00, now GoCardless ~22nd at 86.10,
+    # paid as supplier payments against AutoEntry invoices (not bank payments)
+    pays = [sp("Waste Managed", 72.00, f"2026-0{m}-08") for m in range(1, 9)]
+    pays += [sp("Waste Managed", 86.10, "2026-10-21"), sp("Waste Managed", 86.10, "2026-11-23")]
+    pays += [sp("RETAIL COUNTER", 50, f"2026-0{m}-05", "CUSTOMER_RECEIPT") for m in range(1, 7)]
+    r = learn.recurring(learn.bank_outgoings([], pays))
+    assert [x["payee"] for x in r] == ["Waste Managed"]
+    assert r[0]["last_seen"] == "2026-11-23" and r[0]["typical_amount"] == 86.10 and r[0]["usual_day_of_month"] == 21
+
+
+def test_no_contact_bank_text_folds_into_contact():
+    pays = [sp("BT", 183.35, f"2026-0{m}-20") for m in range(1, 10)] + [sp("BT", 212.05, "2026-10-05")]
+    nc = [{"source": "Bank payment", "payee": "BT GROUP PLC VP04919470-000022 DDR", "ledger": "Telephone (7530)",
+           "tax": "S", "amount": 194.36, "date": "2026-11-03", "has_contact": False}]
+    r = learn.recurring(learn.bank_outgoings(nc, pays))
+    assert len(r) == 1 and r[0]["payee"] == "BT" and r[0]["last_seen"] == "2026-11-03" and r[0]["no_contact"] == 1
+    assert r[0]["usual_day_of_month"] == 5

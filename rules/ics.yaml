@@ -93,6 +93,9 @@ rules:
   - Stripe sales are posted into Stripe (10000) automatically by Sage's Stripe connection - the bot never records Stripe sales itself.
   - Stripe payouts into 9771 ("Stripe Payments UK STRIPE") are TRANSFERS from Stripe (10000), never from Worldpay (1230). If a matching transfer already exists in Sage, MATCH to it on the feed - never create a second one. Posting a Stripe payout as a Worldpay transfer stops 1230 reconciling.
   - The nominal for each purchase or sale depends on what it is - follow how it has been coded before (the coding memory, built from Sage's posted history). Goods/parts bought for jobs or resale go to Cost of Sales - Goods (5000), never Stock - Raw Materials (1000).
+  - Jivaji Auto Factors Ltd - the monthly 144.00 (120.00 + 24.00 VAT, part "MFS2M SOFTWARE LICENSE FEE <month>") is a software licence -> Computer & Software (7550), Standard 20%. Not 5000 or 7620.
+  - Regular suppliers change how they collect (e.g. Smart Accountants and Waste Managed moved to GoCardless around the 21st-23rd; BT around the 3rd-5th; Pressable is billed in USD so the GBP amount floats). Recognise them by the bank text and contact, not by a fixed day or amount.
+  - Every bank payment must have a contact where one exists (e.g. BT) - never post a known supplier's payment with no contact.
   - AutoEntry publishes purchase invoices as UNPAID. The payment is then matched to the invoice on the bank feed.
   - Supplier payments carry the reference SJK0425 in Sage.
   - Client should not record payments themselves; queries come to the work email, documents via the data email.
@@ -105,6 +108,10 @@ backlog:
   - Suspense (9999) - 47 lines parked by previous bookkeepers; identify and recode each.
   - Stripe payouts posted as Worldpay (1230) transfers - repost as transfers from Stripe (10000).
   - Worldpay charge debits coded at one VAT rate - split Exempt / Standard per the invoice.
+  - Jivaji Auto Factors invoice 86498 (Oct 2026 software licence) coded to 5000 - should be 7550. Older ones on 7620 to review.
+  - BT payment 3 Nov 2026 (194.36) posted with no contact - should be against BT.
+  - Worldpay 1230 balance is negative (-532.65 on 10 Dec 2026) - more transferred out than card receipts recorded; likely missing receipts and/or the Stripe payouts posted as Worldpay transfers.
+  - 600.00 chargeback 29 Sep 2026 posted as a transfer 9771 -> 1230 "refund for 18.06" and never cleared in 1230.
   - Depreciation (Depn) and insurance prepayment (Prepay) journals not posted since Sep 2026 - Yashveer checking.
 
 # Worldpay - from the read-only Worldpay tour on 4 Dec 2026 (docs/worldpay-tour-brief.md)

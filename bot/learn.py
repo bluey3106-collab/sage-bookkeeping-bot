@@ -55,30 +55,60 @@ def vat_by_nominal(lines: list[dict]) -> list[dict]:
     return sorted(out, key=lambda r: -r["lines"])
 
 
-def recurring(lines: list[dict], min_months: int = 3) -> list[dict]:
-    """Money going out to the same payee in at least `min_months` different months.
-    'Fixed amount' ones are direct debits / subscriptions; the rest are regular suppliers."""
+def bank_outgoings(lines: list[dict], payments: list[dict]) -> list[dict]:
+    """Every time money actually left a bank account to a payee: bank payments
+    (other payments) plus supplier payments against invoices. Dated on the bank date,
+    so it follows the bank feed, not the invoice date."""
+    out = [{"payee": ln["payee"], "date": ln["date"], "amount": abs(ln["amount"]),
+            "ledger": ln.get("ledger", ""), "has_contact": ln.get("has_contact", True)}
+           for ln in lines if ln.get("source") == "Bank payment" and ln.get("payee") and ln.get("date")]
+    for p in payments:
+        kind = ((p.get("transaction_type") or {}).get("id") or "").upper()
+        if ("VENDOR" in kind or "SUPPLIER" in kind) and "REFUND" not in kind and _n(p.get("contact")) and p.get("date"):
+            out.append({"payee": _n(p.get("contact")), "date": p["date"],
+                        "amount": abs(float(p.get("total_amount") or 0)), "ledger": "", "has_contact": True})
+    return out
+
+
+def recurring(outgoings: list[dict], min_months: int = 3, recent: int = 3) -> list[dict]:
+    """Payees money goes out to in at least `min_months` different months.
+    'Fixed amount' ones are direct debits / subscriptions; the rest are regular suppliers.
+    Usual day and amount come from the last `recent` payments, so a supplier that moves
+    its collection date or puts its price up is followed. Bank text with no contact
+    ('BT GROUP PLC VP0491 DDR') is folded into the matching contact ('BT')."""
     by = defaultdict(list)
-    for ln in lines:
-        if ln.get("payee") and ln.get("date") and history.side_of(ln) == "purchases":
-            by[history.normalise_payee(ln["payee"])].append(ln)
+    for o in outgoings:
+        key = history.normalise_payee(o["payee"])
+        if key:
+            by[key].append(o)
+    named = {k for k, rows in by.items() if any(r["has_contact"] for r in rows)}
+    for k in list(by):
+        if k in named:
+            continue
+        hosts = [n for n in named if k.startswith(n + " ")]
+        if hosts:
+            by[max(hosts, key=len)] += by.pop(k)
     out = []
     for key, rows in by.items():
+        rows.sort(key=lambda r: r["date"])
         months = {r["date"][:7] for r in rows}
         if len(months) < min_months:
             continue
-        amounts = sorted(abs(r["amount"]) for r in rows)
+        last = rows[-recent:]
+        amounts = sorted(r["amount"] for r in last)
         mid = amounts[len(amounts) // 2]
-        similar = sum(1 for a in amounts if mid and abs(a - mid) / mid <= 0.25) / len(amounts)
-        days = Counter(int(r["date"][8:10]) for r in rows)
-        out.append({"payee": rows[0]["payee"],
-                    "kind": "Fixed amount (DD / subscription)" if similar >= 0.6 else "Regular supplier",
+        steady = all(mid and abs(a - mid) / mid <= 0.25 for a in amounts)
+        days = sorted(int(r["date"][8:10]) for r in last)
+        named_rows = [r for r in rows if r["has_contact"]]
+        ledgers = Counter(r["ledger"] for r in rows if r.get("ledger"))
+        out.append({"payee": (named_rows or rows)[-1]["payee"],
+                    "kind": "Fixed amount (DD / subscription)" if steady else "Regular supplier",
                     "months_seen": len(months), "times": len(rows),
-                    "typical_amount": mid, "amount_steady": similar >= 0.6,
-                    "usual_day_of_month": days.most_common(1)[0][0],
-                    "usual_nominal": Counter(r["ledger"] for r in rows if r.get("ledger")).most_common(1)[0][0]
-                    if any(r.get("ledger") for r in rows) else "",
-                    "last_seen": max(r["date"] for r in rows)})
+                    "typical_amount": mid, "amount_steady": steady,
+                    "usual_day_of_month": days[len(days) // 2],
+                    "usual_nominal": ledgers.most_common(1)[0][0] if ledgers else "",
+                    "no_contact": sum(1 for r in rows if not r["has_contact"]),
+                    "last_seen": rows[-1]["date"]})
     return sorted(out, key=lambda r: (r["kind"] != "Fixed amount (DD / subscription)", -r["months_seen"], r["payee"].lower()))
 
 
@@ -162,6 +192,12 @@ def run(client_key: str, today: date | None = None) -> tuple[Path, Path]:
     routes = money_routes(payments)
     used_ledgers = Counter(ln["ledger"] for ln in lines if ln.get("ledger"))
 
+    regular = recurring(bank_outgoings(lines, payments))
+    for r in regular:                 # supplier payments carry no nominal - take it from the invoices
+        h = habits.get(("purchases", history.normalise_payee(r["payee"])))
+        if not r["usual_nominal"] and h:
+            r["usual_nominal"] = h.usual_ledger
+
     contact_rows = []
     for c in contacts:
         name = c.get("name") or _n(c)
@@ -199,7 +235,7 @@ def run(client_key: str, today: date | None = None) -> tuple[Path, Path]:
         "contacts": contact_rows,
         "payee_coding": [h.__dict__ | {"confidence": h.confidence} for h in memory],
         "coding_checks": history.coding_checks(lines),
-        "recurring": recurring(lines),
+        "recurring": regular,
         "transfers": transfer_patterns(transfers),
         "journals": journal_patterns(journals),
         "notes": notes,
@@ -265,8 +301,8 @@ def _write_workbook(path: Path, pack: dict) -> None:
            ("all_vat_used", "All VAT rates used")], [36, 8, 18, 9, 60], pct=(4,))
     table("Recurring payments", pack["recurring"],
           [("payee", "Payee"), ("kind", "Kind"), ("months_seen", "Months seen"), ("times", "Times"), ("typical_amount", "Typical amount"),
-           ("amount_steady", "Steady amount?"), ("usual_day_of_month", "Usual day"), ("usual_nominal", "Usual nominal"),
-           ("last_seen", "Last seen")], [32, 11, 8, 14, 13, 10, 30, 11], money=(4,))
+           ("amount_steady", "Steady amount?"), ("usual_day_of_month", "Usual day (last 3)"), ("usual_nominal", "Usual nominal"),
+           ("no_contact", "Posted with no contact"), ("last_seen", "Last paid")], [32, 11, 8, 14, 13, 10, 30, 11, 11], money=(4,))
     table("Bank transfers", pack["transfers"],
           [("from", "From"), ("to", "To"), ("times", "Times"), ("total", "Total"), ("example_references", "Example references"),
            ("last", "Last")], [30, 30, 8, 14, 50, 11], money=(4,))

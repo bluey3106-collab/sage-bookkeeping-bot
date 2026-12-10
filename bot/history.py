@@ -20,6 +20,8 @@ def normalise_payee(name: str | None) -> str:
     s = re.sub(r"\b(ltd|limited|plc|llp|uk|co)\b\.?", " ", s)
     s = re.sub(r"[^a-z0-9& ]+", " ", s)
     s = re.sub(r"\b\d{3,}\b", " ", s)                 # long reference numbers
+    s = " ".join(w for w in s.split() if sum(ch.isdigit() for ch in w) < 3)  # bank refs like vp04919470
+    s = re.sub(r"(\s(ddr|dd|bgc|fpi|fpo|ft|so))+$", " ", " " + s)           # bank type codes at the end
     return re.sub(r"\s+", " ", s).strip()
 
 
@@ -54,6 +56,7 @@ def lines_from_other_payment(p: dict) -> list[dict]:
         "payee": payee or ln.get("details"),
         "ledger": _name(ln.get("ledger_account")), "tax": _name(ln.get("tax_rate")),
         "amount": float(ln.get("total_amount") or ln.get("net_amount") or 0),
+        "has_contact": bool(_name(p.get("contact"))),
     } for ln in p.get("payment_lines") or []]
 
 
