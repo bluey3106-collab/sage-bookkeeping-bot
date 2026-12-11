@@ -156,13 +156,26 @@ def run(client_key: str, capture: Path) -> Path:
     print(f"Invoices open on {cutoff} (rebuilt): {len(invoices)}; reopened from {len(back)} allocation(s)")
     entries = {acc: _entries(other_now, contact_now, hint) for acc, hint in (("9771", "9771"), ("COT", "Capital on Tap"))}
 
+    n_entries = sum(len(v) for v in entries.values())
+    n_created = sum(1 for v in entries.values() for e in v if e["created"])
+    notes.append(f"Sage entries on 9771 / Capital on Tap in the window: {n_entries} ({n_created} with a created date). "
+                 f"Payment allocations used to rebuild open invoices: {len(back)}. Open invoices rebuilt: {len(invoices)}.")
+    print(notes[-1])
     results = []
     for line, act in done:
         before = [e for e in entries.get(line.account, []) if e["created"] and e["created"] < act.processed_on]
         s = fs.suggest_line(line, rules=rules, memory=memory, transfers=transfers, invoices=invoices,
                             entered=before, aliases=aliases)
         v, note = verdict(s, act)
-        results.append((line, act, s, v, note))
+        amt = pence(abs(line.amount))
+        d0 = date.fromisoformat(line.date)
+        inv_same = [i for i in invoices if i.outstanding == amt]
+        ent_same = [e for e in entries.get(line.account, []) if pence(abs(e["amount"])) == amt
+                    and abs((date.fromisoformat(e["date"]) - d0).days) <= 7]
+        diag = ("Invoices open for this amount: " + ("; ".join(f"{i.contact} {i.ref} {i.date}" for i in inv_same[:3]) or "none")
+                + " | Sage entries this amount ±7d: "
+                + ("; ".join(f"{e['contact'] or e['description'][:20]} {e['date']} created {e['created'] or '?'}" for e in ent_same[:3]) or "none"))
+        results.append((line, act, s, v, note, diag))
 
     out = config.OUTPUT_DIR / f"{rules['short_name']} feed test {date.today().isoformat()}.xlsx"
     _write(out, results, notes, cutoff)
@@ -173,8 +186,8 @@ def _write(path: Path, results, notes, cutoff) -> None:
     wb = Workbook()
     ws = wb.active
     ws.title = "Summary"
-    counts = Counter(v for *_, v, _ in results)
-    by_action = Counter((expected_action(a), v) for _, a, _, v, _ in results)
+    counts = Counter(r[3] for r in results)
+    by_action = Counter((expected_action(r[1]), r[3]) for r in results)
     ws.append(["Bank feed shadow test - bot's suggestion vs what was actually posted"])
     ws["A1"].font = Font(bold=True, size=13)
     ws.append([f"Lines tested: {len(results)}. The bot only knew Sage as it stood on {cutoff}."])
@@ -199,18 +212,18 @@ def _write(path: Path, results, notes, cutoff) -> None:
     d = wb.create_sheet("Lines")
     cols = ["Feed", "Date", "Bank description", "Amount", "Actually: how", "Actually: type", "Actually: contact / accounts",
             "Actually: nominal", "Actually: VAT", "Bot: action", "Bot: confidence", "Bot: contact", "Bot: nominal",
-            "Bot: VAT", "Bot: transfer account", "Bot: why", "Result", "Note"]
-    widths = [8, 11, 44, 11, 11, 16, 30, 24, 14, 10, 10, 28, 28, 14, 28, 50, 13, 36]
+            "Bot: VAT", "Bot: transfer account", "Bot: why", "Result", "Note", "What Sage held (diagnostic)"]
+    widths = [8, 11, 44, 11, 11, 16, 30, 24, 14, 10, 10, 28, 28, 14, 28, 50, 13, 36, 70]
     _header(d, cols, widths)
     fills = {"Agree": GREEN, "Right action": AMBER, "Different": RED, "Bot asked you": GREY}
-    for line, a, s, v, note in results:
+    for line, a, s, v, note, diag in results:
         d.append([ACCOUNT_NAMES.get(line.account, line.account), line.date, line.description, line.amount,
                   a.how, a.type, a.contact, a.ledger, a.vat, s.action, s.confidence, s.contact, s.nominal, s.vat,
-                  s.transfer_account, s.reason, v, note])
+                  s.transfer_account, s.reason, v, note, diag])
         r = d.max_row
         d.cell(r, 4).number_format = '#,##0.00;[Red]-#,##0.00'
         d.cell(r, 17).fill = PatternFill("solid", fgColor=fills[v])
-        for c in (3, 16, 18):
+        for c in (3, 16, 18, 19):
             d.cell(r, c).alignment = Alignment(wrap_text=True, vertical="top")
     d.freeze_panes = "D2"
     d.auto_filter.ref = d.dimensions
