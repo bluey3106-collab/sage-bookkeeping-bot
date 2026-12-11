@@ -16,7 +16,7 @@ from pathlib import Path
 from . import config
 
 PROFILE_DIR = config.DATA_DIR / "browser_profile"   # holds the Sage login cookie - git-ignored
-SAGE_START = "https://www.sage.com/en-gb/sage-business-cloud/accounting/"   # any Sage page; you log in from there
+SAGE_START = "https://www.sage.com/en-gb/"   # fallback; set sage_login_url in the rules file to your usual Sage address
 
 
 def slug(text: str) -> str:
@@ -54,8 +54,13 @@ def run(client_key: str) -> Path:
         ctx = pw.chromium.launch_persistent_context(str(PROFILE_DIR), headless=False,
                                                     viewport={"width": 1600, "height": 1000})
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        start = rules.get("sage_login_url") or SAGE_START
         if page.url in ("", "about:blank"):
-            page.goto(SAGE_START)
+            try:
+                page.goto(start, timeout=30000)
+            except Exception as e:
+                print(f"(Couldn't open {start} by itself: {str(e)[:80]})")
+        print(f"If the window is blank, click its address bar, type your usual Sage address and press Enter.")
         print(__doc__.split("\n\n")[1])
         print("\nIn the bot's Chrome window:")
         print(f"  1. Log in to Sage (spare account) and open {rules['client_name']}.")
