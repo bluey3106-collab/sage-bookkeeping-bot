@@ -111,7 +111,9 @@ def _invoice_refs(item: OpenItem) -> set[str]:
 def _match_invoice(line: FeedLine, invoices: list[OpenItem], catch_all: set[str]) -> LineSuggestion | None:
     side = "customer" if line.amount > 0 else "supplier"
     amt = pence(abs(line.amount))
-    cands = [i for i in invoices if i.side == side and i.kind.endswith("invoice") and i.date <= line.date]
+    from datetime import date, timedelta
+    latest = (date.fromisoformat(line.date) + timedelta(days=14)).isoformat()   # invoices are often raised after the money arrives
+    cands = [i for i in invoices if i.side == side and i.kind.lower().endswith("invoice") and i.date <= latest]
     toks = _ref_tokens(line.description)
     by_ref = [i for i in cands if toks & _invoice_refs(i)]
     if by_ref:
@@ -188,9 +190,9 @@ def suggest_line(line: FeedLine, *, rules: dict, memory: list, transfers: dict[s
     if "CAPITAL ON TAP" in text and line.account == "9771" and not money_in:
         return LineSuggestion(line, "Transfer", "High", "Card repayment: transfer 9771 -> Capital on Tap (1260)",
                               transfer_account=COT_1260)
-    if line.account == "COT" and money_in and ("PAYMENT" in text or "DIRECT DEBIT" in text or "THANK" in text):
-        return LineSuggestion(line, "Transfer", "Medium", "Repayment received on the card: transfer from 9771",
-                              transfer_account=MAIN_9771)
+    if line.account == "COT" and money_in and ("PAYMENT MADE" in text or "DIRECTDEBIT" in text.replace(" ", "")):
+        return LineSuggestion(line, "Transfer", "High", "Card repayment: MATCH the transfer already made from the 9771 side "
+                              "(9771 -> Capital on Tap) - don't create a second one", transfer_account=MAIN_9771)
 
     # ---- open invoices (AutoEntry purchase invoices, sales invoices)
     hit = _match_invoice(line, invoices, set(rules.get("catch_all_contacts", [])))

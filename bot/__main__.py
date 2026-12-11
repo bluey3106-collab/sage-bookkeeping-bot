@@ -8,6 +8,7 @@
   snapshot --client ics read-only run: builds output/<client> review <date>.xlsx
   feed-capture --client ics  open the bot's Chrome; you go to the bank feed, it saves what's on screen (read-only)
   feed-api-check --client ics check whether Sage's API shows anything of the bank feed (read-only)
+  feed-test --client ics --capture <file.md>  compare the bot's feed suggestions with lines already processed
   learn --client ics    read everything Sage holds about a client -> knowledge pack + readable workbook
 """
 from __future__ import annotations
@@ -28,6 +29,9 @@ def main() -> None:
     for name in ("accounts", "snapshot", "learn", "feed-capture", "feed-api-check"):
         p = sub.add_parser(name)
         p.add_argument("--client", required=True)
+    ft = sub.add_parser("feed-test")
+    ft.add_argument("--client", required=True)
+    ft.add_argument("--capture", required=True, help="bank-feed-capture.md from Claude in Chrome")
     args = ap.parse_args()
 
     from . import config
@@ -99,6 +103,14 @@ def main() -> None:
         a = api.bank_accounts()[0] if api.bank_accounts() else {}
         feed_keys = [k for k in a if "feed" in k.lower() or "reconcil" in k.lower()]
         print("bank account fields about feeds/reconciliation:", feed_keys or "none")
+
+    elif args.cmd == "feed-test":
+        from pathlib import Path
+        from . import feed_test
+        out = feed_test.run(args.client, Path(args.capture.strip('"')))
+        print(f"Test results saved: {out}")
+        if os.name == "nt":
+            os.startfile(out)
 
     elif args.cmd == "snapshot":
         from . import snapshot
