@@ -98,8 +98,14 @@ rules:
   - Every bank payment must have a contact where one exists (e.g. BT) - never post a known supplier's payment with no contact.
   - AutoEntry publishes purchase invoices as UNPAID. The payment is then matched to the invoice on the bank feed.
   - Supplier payments carry the reference SJK0425 in Sage.
-  - Client should not record payments themselves; queries come to the work email, documents via the data email.
+  - Yashveer is the only bookkeeper on ICS. Shane and the other two directors occasionally post something themselves (a payment, receipt, invoice, anything). So before suggesting Create for a feed line, look for a matching entry already in Sage (same amount, date within a few days, not yet reconciled) - if one exists, Match it instead. Re-check every line is still waiting immediately before processing it.
+  - Client queries come to the work email, documents via the data email.
   - Sage must be ready before each VAT return - the management accountant reviews and runs the return.
+
+# Nominals fixed by rule - these win over what history says.
+nominal_overrides:
+  - payee: Jivaji Auto Factors Ltd
+    nominal: Computer & Software (7550)
 
 # Old items to clean up eventually (the clean-up report will be built from this list).
 backlog:
