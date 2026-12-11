@@ -95,9 +95,34 @@ def test_catch_all_is_low_confidence():
 def test_director_already_entered_it():
     e = [{"date": "2026-12-06", "amount": -199.99, "description": "laptop bag - Shane", "reconciled": False}]
     s = go("SOME SHOP LONDON", -199.99, entered=e)
-    assert s.action == "Match" and "duplicate" in s.reason
+    assert s.action == "Match" and "duplicate" in s.reason and s.confidence == "Low"
+    other = [{"date": "2026-12-06", "amount": -199.99, "contact": "Berkley Estates", "description": "SI-5202", "reconciled": False}]
+    assert go("SOME SHOP LONDON", -199.99, entered=other).action != "Match"
 
 
 def test_unknown_payee_flagged_low():
     s = go("BRAND NEW PLACE LTD", -12.00)
     assert s.action == "Flag" and not s.hard_flag
+
+
+def test_amazon_mostly_purchase_not_transfer():
+    tr = fs.transfer_memory([{"from_bank_account": {"displayed_as": fs.MAIN_9771},
+                              "to_bank_account": {"displayed_as": "Shane's Personal Account 8719 (1200)"}, "reference": "AMAZON.CO.UK"}])
+    s = fs.suggest_line(fs.FeedLine("9771", "2026-12-08", "AMAZON UK* TN8WK9P ON 19 NOV BDC AMAZON.UK", -42.99), rules=RULES,
+                        memory=[habit("Amazon", "Cost of Sales - Goods (5000)", n=200)], transfers=tr, invoices=[])
+    assert s.action == "Create" and s.contact == "Amazon"
+
+
+def test_bank_text_rules_wages():
+    rules = RULES | {"bank_text_rules": [{"contains": ["ICS WAGES", "SALARY"], "direction": "out",
+                                          "nominal": "Net Wages (2250)", "vat": "No VAT"}]}
+    s = fs.suggest_line(fs.FeedLine("9771", "2026-12-08", "KIN SUN TAO ICS WAGES FT", -1848.35), rules=rules,
+                        memory=[], transfers={}, invoices=[])
+    assert s.action == "Create" and s.nominal == "Net Wages (2250)"
+
+
+def test_cot_card_text_matches_contact_invoice():
+    inv = [OpenItem("Purchase invoice", "supplier", "P.F. Jones (Diesel Services) Ltd", "2026-11-18", "PF1", 441200)]
+    s = fs.suggest_line(fs.FeedLine("COT", "2026-11-19", "PF JONES LTD - +441618724755 - Card Ending: 0890", -4412.00),
+                        rules=RULES, memory=[], transfers={}, invoices=inv)
+    assert s.action == "Match" and s.contact.startswith("P.F. Jones")

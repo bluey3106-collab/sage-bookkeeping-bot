@@ -71,12 +71,16 @@ def verdict(s: fs.LineSuggestion, a: capture_report.Actual) -> tuple[str, str]:
 
 def _open_at(docs: list[dict], kind: str, side: str, cutoff: str) -> list[OpenItem]:
     """Invoices that were still (part) unpaid on `cutoff`."""
+    recent_from = (date.fromisoformat(cutoff) - timedelta(days=45)).isoformat()
     out = []
     for d in docs:
         o, total = pence(d.get("outstanding_amount")), pence(d.get("total_amount"))
         last_paid = d.get("last_paid") or ""
-        if o > 0 or (last_paid and last_paid >= cutoff):
-            amt = o if o > 0 and not (last_paid and last_paid >= cutoff) else total
+        recent = (d.get("date") or "") >= recent_from
+        # paid since the cutoff (or, if Sage doesn't say when, a recent invoice now fully paid) -> it was open then
+        paid_after = (last_paid >= cutoff) if last_paid else (o == 0 and recent)
+        if o > 0 or paid_after:
+            amt = total if paid_after else o
             refs = [d.get("invoice_number"), d.get("vendor_reference"), d.get("reference")]
             out.append(OpenItem(kind, side, _n(d.get("contact")), d.get("date") or "",
                                 " / ".join(r for r in refs if r), amt, d.get("id", "")))

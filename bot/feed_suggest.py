@@ -108,7 +108,8 @@ def _invoice_refs(item: OpenItem) -> set[str]:
     return out
 
 
-def _match_invoice(line: FeedLine, invoices: list[OpenItem], catch_all: set[str]) -> LineSuggestion | None:
+def _match_invoice(line: FeedLine, invoices: list[OpenItem], catch_all: set[str],
+                   alias: str = "") -> LineSuggestion | None:
     side = "customer" if line.amount > 0 else "supplier"
     amt = pence(abs(line.amount))
     from datetime import date, timedelta
@@ -128,8 +129,16 @@ def _match_invoice(line: FeedLine, invoices: list[OpenItem], catch_all: set[str]
         ck = history.normalise_payee(i.contact)
         if i.contact in catch_all or not ck:
             continue
-        if (ck in key or key.startswith(ck[:12])) and len(ck) >= 3:
+        if (alias and i.contact == alias) or ((ck in key or key in ck or key.startswith(ck[:12])) and len(min(ck, key, key=len)) >= 3):
             named.append(i)
+    # catch-all contacts (Amazon, eBay...): one invoice per order - exact amount, dated within a week
+    from datetime import date as _d
+    d0 = _d.fromisoformat(line.date)
+    ca = [i for i in cands if i.contact in catch_all and i.outstanding == amt
+          and history.normalise_payee(i.contact).split()[0] in key and abs((_d.fromisoformat(i.date) - d0).days) <= 7]
+    if not named and len(ca) == 1:
+        return LineSuggestion(line, "Match", "Medium", "Exact amount of one open invoice for this catch-all supplier, within a week",
+                              contact=ca[0].contact, match_refs=[ca[0].ref])
     exact = [i for i in named if i.outstanding == amt]
     if len(exact) == 1:
         return LineSuggestion(line, "Match", "High", "Payee name and exact amount match one open invoice",
@@ -155,8 +164,14 @@ def _already_entered(line: FeedLine, entered: list[dict], days: int = 5) -> dict
             continue
         if (float(e.get("amount") or 0) > 0) != (line.amount > 0):
             continue
-        if abs((date.fromisoformat(e["date"]) - d0).days) <= days:
-            return e
+        if abs((date.fromisoformat(e["date"]) - d0).days) > days:
+            continue
+        who = history.normalise_payee(f"{e.get('contact') or ''} {e.get('description') or ''}")
+        key = history.normalise_payee(line.description)
+        overlap = bool(who and key and set(who.split()) & set(key.split()))
+        if not overlap and e.get("contact"):
+            continue                                   # same amount, but a different named customer/supplier
+        return e | {"_sure": overlap}
     return None
 
 
@@ -194,13 +209,34 @@ def suggest_line(line: FeedLine, *, rules: dict, memory: list, transfers: dict[s
         return LineSuggestion(line, "Transfer", "High", "Card repayment: MATCH the transfer already made from the 9771 side "
                               "(9771 -> Capital on Tap) - don't create a second one", transfer_account=MAIN_9771)
 
+    # ---- fixed bank-text rules from the rules file (wages, pension, eBay fees ...)
+    for r in rules.get("bank_text_rules", []) or []:
+        words = [w.upper() for w in (r["contains"] if isinstance(r["contains"], list) else [r["contains"]])]
+        way = r.get("direction", "any")
+        if any(w in text for w in words) and (way == "any" or (way == "in") == money_in):
+            if r.get("action", "Create") == "Flag":
+                return LineSuggestion(line, "Flag", "High", r.get("why", "ICS rule: needs you"), hard_flag=True)
+            return LineSuggestion(line, "Create", "High", r.get("why", "ICS bank-text rule"), contact=r.get("contact", ""),
+                                  nominal=r.get("nominal", ""), vat=r.get("vat", ""))
+
     # ---- open invoices (AutoEntry purchase invoices, sales invoices)
-    hit = _match_invoice(line, invoices, set(rules.get("catch_all_contacts", [])))
+    alias = _alias_hit(aliases or {}, line.description)
+    hit = _match_invoice(line, invoices, set(rules.get("catch_all_contacts", [])), alias)
     if hit:
         return hit
 
     # ---- transfers seen before (personal spending to 1200 / 1240, cash, etc.)
+    side = "sales" if money_in else "purchases"
     seen = _transfer_hit(transfers, line.description)
+    coded = (history.suggest_coding(memory, alias, side) if alias else None) or history.suggest_coding(memory, line.description, side)
+    if seen and coded:
+        t_n = sum(seen.values())
+        if coded.times_seen >= 3 * t_n:
+            seen = None                                  # mostly a normal purchase (e.g. Amazon), now and then personal
+        elif t_n < 3 * coded.times_seen:
+            return LineSuggestion(line, "Flag", "High",
+                                  f"Sometimes a transfer ({', '.join(f'{a} x{c}' for a, c in seen.most_common())}), sometimes "
+                                  f"a {coded.usual_ledger} cost (x{coded.times_seen}) - which is this one?", hard_flag=True)
     if seen:
         (acc, n), *rest = seen.most_common()
         if rest and rest[0][1] / n >= 0.25:
@@ -212,14 +248,12 @@ def suggest_line(line: FeedLine, *, rules: dict, memory: list, transfers: dict[s
     # ---- already typed into Sage by hand (e.g. by a director) -> match it, never create a second one
     e = _already_entered(line, entered or [])
     if e:
-        return LineSuggestion(line, "Match", "Medium",
+        return LineSuggestion(line, "Match", "Medium" if e["_sure"] else "Low",
                               f"Already entered in Sage on {e['date']} ({e.get('description') or e.get('contact') or 'no details'}) "
                               "- match it, don't create a duplicate", contact=e.get("contact", ""))
 
     # ---- coding memory
-    side = "sales" if money_in else "purchases"
-    alias = _alias_hit(aliases or {}, line.description)
-    h = (history.suggest_coding(memory, alias, side) if alias else None) or history.suggest_coding(memory, line.description, side)
+    h = coded
     if h:
         nominal, reason = h.usual_ledger, f"Coded this way {h.times_seen} time(s) ({h.share:.0%} of the time)"
         if nominal.startswith("Stock - Raw Materials (1000)"):

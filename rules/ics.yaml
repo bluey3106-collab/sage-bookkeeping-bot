@@ -96,11 +96,41 @@ rules:
   - Jivaji Auto Factors Ltd - the monthly 144.00 (120.00 + 24.00 VAT, part "MFS2M SOFTWARE LICENSE FEE <month>") is a software licence -> Computer & Software (7550), Standard 20%. Not 5000 or 7620.
   - Regular suppliers change how they collect (e.g. Smart Accountants and Waste Managed moved to GoCardless around the 21st-23rd; BT around the 3rd-5th; Pressable is billed in USD so the GBP amount floats). Recognise them by the bank text and contact, not by a fixed day or amount.
   - Every bank payment must have a contact where one exists (e.g. BT) - never post a known supplier's payment with no contact.
-  - AutoEntry publishes purchase invoices as UNPAID. The payment is then matched to the invoice on the bank feed.
+  - AutoEntry publishes EVERY purchase (card purchases included) as a normal UNPAID invoice. So most money-out feed lines should be MATCHED to an AutoEntry invoice, not created.
+  - If a supplier payment's invoice isn't in Sage yet, create it as a Supplier Payment to that supplier (on account) and list it for allocation once AutoEntry brings the invoice in.
+  - eBay - bank text "EBAY Commerce ... BGC" (money in) is an eBay sales PAYOUT, not a fee refund. "EBAY COMMERCE ... MRN ... DDR" (money out) is eBay fees.
   - Supplier payments carry the reference SJK0425 in Sage.
   - Yashveer is the only bookkeeper on ICS. Shane and the other two directors occasionally post something themselves (a payment, receipt, invoice, anything). So before suggesting Create for a feed line, look for a matching entry already in Sage (same amount, date within a few days, not yet reconciled) - if one exists, Match it instead. Re-check every line is still waiting immediately before processing it.
   - Client queries come to the work email, documents via the data email.
   - Sage must be ready before each VAT return - the management accountant reviews and runs the return.
+
+# Bank text that always means the same thing - these win over history.
+# contains: any of these words in the bank text; direction: in / out / any
+bank_text_rules:
+  - contains: ["ICS WAGES", "SALARY", " WAGES FT"]
+    direction: out
+    nominal: Net Wages (2250)
+    vat: No VAT
+    why: Staff wages - Other Payment, Net Wages 2250, No VAT (no contact)
+  - contains: ["NEST "]
+    direction: out
+    nominal: Pension (2260)
+    vat: No VAT
+    why: NEST pension - Other Payment, Pension 2260, No VAT
+  - contains: ["EBAY COMMERCE UK L MRN"]
+    direction: out
+    nominal: Ebay Fees (5101)
+    vat: Standard 20.00%
+    why: eBay fees direct debit - Ebay Fees 5101, Standard 20%
+  - contains: ["EBAY COMMERCE"]
+    direction: in
+    action: Flag
+    why: eBay sales payout - how payouts should be recorded is still to be confirmed with Yashveer
+  - contains: ["CHARGES COMMISSION FOR"]
+    direction: out
+    nominal: Bank Charges and Interest (7900)
+    vat: No VAT
+    why: Barclays monthly charges - Bank Charges 7900
 
 # Nominals fixed by rule - these win over what history says.
 nominal_overrides:

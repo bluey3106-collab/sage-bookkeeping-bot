@@ -16,12 +16,16 @@ def normalise_payee(name: str | None) -> str:
     if not name:
         return ""
     s = name.lower()
+    s = re.sub(r"\s-\s.*card ending.*$", "", s)        # Capital on Tap: 'PF JONES LTD - +44.. - Card Ending: 0890'
+    s = re.sub(r"\bon \d{1,2} (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b.*$", "", s)  # 'TESCO ON 02 DEC CLP ...'
+    s = re.sub(r"\bon \d{1,2}\s*$", "", s)              # same, cut short: 'UKVI ON 25'
     s = re.sub(r"[*#].*$", "", s)                     # card terminal suffixes
     s = re.sub(r"\b(ltd|limited|plc|llp|uk|co)\b\.?", " ", s)
     s = re.sub(r"[^a-z0-9& ]+", " ", s)
     s = re.sub(r"\b\d{3,}\b", " ", s)                 # long reference numbers
     s = " ".join(w for w in s.split() if sum(ch.isdigit() for ch in w) < 3)  # bank refs like vp04919470
     s = re.sub(r"(\s(ddr|dd|bgc|fpi|fpo|ft|so))+$", " ", " " + s)           # bank type codes at the end
+    s = re.sub(r"\b([a-z]) (?=[a-z]\b)", r"\1", s)                            # 'p f jones' -> 'pf jones'
     return re.sub(r"\s+", " ", s).strip()
 
 
