@@ -6,6 +6,8 @@
   businesses            list every client business the account can see, with IDs
   accounts --client ics list a client's bank / credit card accounts
   snapshot --client ics read-only run: builds output/<client> review <date>.xlsx
+  feed-capture --client ics  open the bot's Chrome; you go to the bank feed, it saves what's on screen (read-only)
+  feed-api-check --client ics check whether Sage's API shows anything of the bank feed (read-only)
   learn --client ics    read everything Sage holds about a client -> knowledge pack + readable workbook
 """
 from __future__ import annotations
@@ -23,7 +25,7 @@ def main() -> None:
     lg = sub.add_parser("login")
     lg.add_argument("--full-access", action="store_true", help="allow posting (not yet)")
     sub.add_parser("businesses")
-    for name in ("accounts", "snapshot", "learn"):
+    for name in ("accounts", "snapshot", "learn", "feed-capture", "feed-api-check"):
         p = sub.add_parser(name)
         p.add_argument("--client", required=True)
     args = ap.parse_args()
@@ -71,6 +73,32 @@ def main() -> None:
         print(f"Readable copy: {xpath}")
         if os.name == "nt":
             os.startfile(xpath)
+
+    elif args.cmd == "feed-capture":
+        from . import feed_capture
+        folder = feed_capture.run(args.client)
+        if os.name == "nt":
+            os.startfile(folder)
+
+    elif args.cmd == "feed-api-check":
+        from .sage_api import SageClient, SageError
+        from .snapshot import resolve_business
+        rules = config.load_rules(args.client)
+        api = SageClient()
+        api.business_id = resolve_business(api, rules)
+        for path in ("bank_reconciliations", "bank_feeds", "bank_feed_transactions",
+                     "unreconciled_bank_transactions", "bank_statement_transactions"):
+            try:
+                data = api.get(path, {"items_per_page": 5})
+                items = data.get("$items", data if isinstance(data, list) else [])
+                print(f"{path:<34} OK   - {data.get('$total', len(items))} item(s)")
+                for it in items[:3]:
+                    print("      ", {k: v for k, v in it.items() if k in ("date", "displayed_as", "reference", "amount", "status", "closing_balance")})
+            except SageError as e:
+                print(f"{path:<34} not available ({str(e)[:60]}...)")
+        a = api.bank_accounts()[0] if api.bank_accounts() else {}
+        feed_keys = [k for k in a if "feed" in k.lower() or "reconcil" in k.lower()]
+        print("bank account fields about feeds/reconciliation:", feed_keys or "none")
 
     elif args.cmd == "snapshot":
         from . import snapshot
