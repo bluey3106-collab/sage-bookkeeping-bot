@@ -124,8 +124,9 @@ bank_text_rules:
     why: eBay fees direct debit - Ebay Fees 5101, Standard 20%
   - contains: ["EBAY COMMERCE"]
     direction: in
-    action: Flag
-    why: eBay sales payout - how payouts should be recorded is still to be confirmed with Yashveer
+    nominal: Sales - Products (4000)
+    vat: Standard 20.00%
+    why: eBay sales payout - Other Receipt to Sales (not eBay Fees 5101)
   - contains: ["CHARGES COMMISSION FOR"]
     direction: out
     nominal: Bank Charges and Interest (7900)
