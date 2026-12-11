@@ -69,18 +69,28 @@ def verdict(s: fs.LineSuggestion, a: capture_report.Actual) -> tuple[str, str]:
     return "Agree", ""
 
 
-def _open_at(docs: list[dict], kind: str, side: str, cutoff: str) -> list[OpenItem]:
-    """Invoices that were still (part) unpaid on `cutoff`."""
-    recent_from = (date.fromisoformat(cutoff) - timedelta(days=45)).isoformat()
+def paid_since(payments: list[dict], cutoff: str) -> dict[str, int]:
+    """Invoice id -> pence paid against it by payments/receipts dated on or after `cutoff`
+    (read from each payment's allocations). Adding this back gives what was open at the cutoff."""
+    back: dict[str, int] = {}
+    for p in payments:
+        if (p.get("date") or "") < cutoff:
+            continue
+        for a in p.get("allocated_artefacts") or []:
+            art = a.get("artefact") or {}
+            if art.get("id"):
+                back[art["id"]] = back.get(art["id"], 0) + pence(abs(float(a.get("amount") or 0)))
+    return back
+
+
+def _open_at(docs: list[dict], kind: str, side: str, cutoff: str, back: dict[str, int] | None = None) -> list[OpenItem]:
+    """Invoices that were still (part) unpaid on `cutoff` (and not raised after the test window)."""
+    back = back or {}
     out = []
     for d in docs:
         o, total = pence(d.get("outstanding_amount")), pence(d.get("total_amount"))
-        last_paid = d.get("last_paid") or ""
-        recent = (d.get("date") or "") >= recent_from
-        # paid since the cutoff (or, if Sage doesn't say when, a recent invoice now fully paid) -> it was open then
-        paid_after = (last_paid >= cutoff) if last_paid else (o == 0 and recent)
-        if o > 0 or paid_after:
-            amt = total if paid_after else o
+        amt = min(total or 10**12, o + back.get(d.get("id", ""), 0))
+        if amt > 0:
             refs = [d.get("invoice_number"), d.get("vendor_reference"), d.get("reference")]
             out.append(OpenItem(kind, side, _n(d.get("contact")), d.get("date") or "",
                                 " / ".join(r for r in refs if r), amt, d.get("id", "")))
@@ -130,15 +140,20 @@ def run(client_key: str, capture: Path) -> Path:
     aliases = fs.bank_aliases(pays_hist)
     transfers = fs.transfer_memory(_safe("bank transfers", notes, lambda: api.bank_transfers(hist_from, cutoff), []))
 
-    inv_from = (date.fromisoformat(cutoff) - timedelta(days=365 * 2)).isoformat()
-    invoices = _open_at(_safe("purchase invoices (open)", notes, lambda: api.purchase_invoices(inv_from, last), []),
-                        "Purchase invoice", "supplier", cutoff) + \
-               _open_at(_safe("sales invoices (open)", notes, lambda: api.sales_invoices(inv_from, last), []),
-                        "Sales invoice", "customer", cutoff)
 
     win_from = (date.fromisoformat(cutoff) - timedelta(days=10)).isoformat()
     other_now = _safe("bank payments (recent)", notes, lambda: api.other_payments(win_from, last), [])
     contact_now = _safe("contact payments (recent)", notes, lambda: api.contact_payments(win_from, last), [])
+    back = paid_since(contact_now, cutoff)
+    if not back:
+        notes.append("Sage gave no payment allocations, so invoices paid since the cutoff may be missing - "
+                     "Match results will look worse than they really are.")
+    inv_from = (date.fromisoformat(cutoff) - timedelta(days=365 * 2)).isoformat()
+    invoices = _open_at(_safe("purchase invoices (open)", notes, lambda: api.purchase_invoices(inv_from, last), []),
+                        "Purchase invoice", "supplier", cutoff, back) + \
+               _open_at(_safe("sales invoices (open)", notes, lambda: api.sales_invoices(inv_from, last), []),
+                        "Sales invoice", "customer", cutoff, back)
+    print(f"Invoices open on {cutoff} (rebuilt): {len(invoices)}; reopened from {len(back)} allocation(s)")
     entries = {acc: _entries(other_now, contact_now, hint) for acc, hint in (("9771", "9771"), ("COT", "Capital on Tap"))}
 
     results = []
