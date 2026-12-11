@@ -16,7 +16,7 @@ from pathlib import Path
 from . import config
 
 PROFILE_DIR = config.DATA_DIR / "browser_profile"   # holds the Sage login cookie - git-ignored
-SAGE_START = "https://www.sage.com/en-gb/"   # fallback; set sage_login_url in the rules file to your usual Sage address
+SAGE_START = "https://www.sage.com/en-gb/products/login/"   # Sage login page -> choose Sage Accounting; override with sage_login_url in rules
 
 
 def slug(text: str) -> str:
